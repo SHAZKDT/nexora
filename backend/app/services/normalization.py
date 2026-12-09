@@ -8,9 +8,44 @@ ALLOWED_SCHEMES = {"http", "https"}
 
 # Legal-form suffixes stripped when building a dedup key. Kept deliberately conservative.
 _LEGAL_SUFFIXES = {
-    "inc", "incorporated", "corp", "corporation", "co", "company", "llc", "llp", "lp", "ltd", "limited",
-    "plc", "gmbh", "ag", "kg", "sa", "sas", "sarl", "srl", "spa", "bv", "nv", "oy", "ab", "as", "aps",
-    "pty", "pvt", "private", "pte", "kk", "fze", "fzco", "fzllc", "wll", "group", "holding", "holdings",
+    "inc",
+    "incorporated",
+    "corp",
+    "corporation",
+    "co",
+    "company",
+    "llc",
+    "llp",
+    "lp",
+    "ltd",
+    "limited",
+    "plc",
+    "gmbh",
+    "ag",
+    "kg",
+    "sa",
+    "sas",
+    "sarl",
+    "srl",
+    "spa",
+    "bv",
+    "nv",
+    "oy",
+    "ab",
+    "as",
+    "aps",
+    "pty",
+    "pvt",
+    "private",
+    "pte",
+    "kk",
+    "fze",
+    "fzco",
+    "fzllc",
+    "wll",
+    "group",
+    "holding",
+    "holdings",
 }
 
 _HOST_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
@@ -80,3 +115,18 @@ def normalize_website(raw: str) -> tuple[str, str]:
     netloc = host if port in (None, 80, 443) else f"{host}:{port}"
     path = parts.path if parts.path not in ("", "/") else ""
     return f"{scheme}://{netloc}{path}", domain
+
+
+_LINKEDIN_PATH = re.compile(r"^/(company|in|school|showcase)/([^/?#]+)", re.IGNORECASE)
+
+
+def normalize_linkedin_url(raw: str) -> str:
+    """Canonical LinkedIn URL: 'linkedin.com/company/Acme/about?x=1' -> 'https://www.linkedin.com/company/acme'."""
+    url, domain = normalize_website(raw)
+    if domain != "linkedin.com" and not domain.endswith(".linkedin.com"):
+        raise InvalidURLError("Not a LinkedIn URL")
+    match = _LINKEDIN_PATH.match(urlsplit(url).path)
+    if not match:
+        raise InvalidURLError("LinkedIn URL must point to a company, school, showcase or profile page")
+    kind, slug = match.group(1).lower(), match.group(2).lower()
+    return f"https://www.linkedin.com/{kind}/{slug}"

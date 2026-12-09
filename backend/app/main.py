@@ -7,9 +7,10 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.health import router as health_router
-from app.api.v1.router import api_router
+from app.api.routes.router import api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging, request_id_var
+from app.services.errors import ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -44,13 +45,17 @@ def create_app() -> FastAPI:
         response.headers["x-request-id"] = request_id
         return response
 
+    @app.exception_handler(ServiceError)
+    async def service_error(request: Request, exc: ServiceError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.to_detail()})
+
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("unhandled error", extra={"path": request.url.path})
         return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
     app.include_router(health_router)
-    app.include_router(api_router, prefix=settings.api_v1_prefix)
+    app.include_router(api_router, prefix=settings.api_prefix)
     return app
 
 

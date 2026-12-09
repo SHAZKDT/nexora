@@ -71,13 +71,13 @@ for path in / /dashboard /companies; do
   code="$(curl -s -o /dev/null -w '%{http_code}' "$FRONTEND$path")"
   [[ "$code" == "200" ]] && pass "GET $FRONTEND$path -> 200" || fail "GET $FRONTEND$path -> $code"
 done
-code="$(curl -s -o /dev/null -w '%{http_code}' "$FRONTEND/api/v1/system/status")"
+code="$(curl -s -o /dev/null -w '%{http_code}' "$FRONTEND/api/system/status")"
 [[ "$code" == "200" ]] && pass "frontend proxies /api to backend" || fail "frontend /api proxy -> $code"
 
 section "3. Backend health"
 backend GET /health/live >/dev/null && pass "/health/live" || fail "/health/live"
 ready="$(backend GET /health/ready)" && pass "/health/ready: $ready" || fail "/health/ready: $ready"
-status="$(backend GET /api/v1/system/status)"
+status="$(backend GET /api/system/status)"
 
 section "4. PostgreSQL"
 [[ "$(echo "$status" | json_get components.database.status)" == "ok" ]] && pass "backend connects to PostgreSQL" || fail "backend -> PostgreSQL"
@@ -88,10 +88,10 @@ section "5. Redis"
 [[ "$(echo "$status" | json_get components.redis.status)" == "ok" ]] && pass "backend connects to Redis" || fail "backend -> Redis"
 
 section "6. Celery"
-task_id="$(backend POST /api/v1/system/worker-ping | json_get task_id)"
+task_id="$(backend POST /api/system/worker-ping | json_get task_id)"
 state=""
 for _ in $(seq 1 20); do
-  state="$(backend GET "/api/v1/system/tasks/$task_id" | json_get state)"
+  state="$(backend GET "/api/system/tasks/$task_id" | json_get state)"
   [[ "$state" == "SUCCESS" || "$state" == "FAILURE" ]] && break
   sleep 1
 done

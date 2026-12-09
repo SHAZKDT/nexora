@@ -20,12 +20,14 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
     log_json: bool = True
-    api_v1_prefix: str = "/api/v1"
+    api_prefix: str = "/api"
     # Comma-separated list of allowed browser origins.
     cors_origins: str = "http://localhost:3000"
 
     # --- Database ---
-    database_url: str = Field(..., description="SQLAlchemy URL, e.g. postgresql+psycopg://user:pass@postgres:5432/nexora")
+    database_url: str = Field(
+        ..., description="SQLAlchemy URL, e.g. postgresql+psycopg://user:pass@postgres:5432/nexora"
+    )
     db_pool_size: int = 5
     db_max_overflow: int = 10
     db_echo: bool = False

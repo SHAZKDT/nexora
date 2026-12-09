@@ -41,21 +41,21 @@ host's Ollama through `host.docker.internal` (mapped to the host gateway on Linu
 | `postgres_data` | postgres `/var/lib/postgresql/data` | Database |
 | `redis_data` | redis `/data` | Queue state (AOF) |
 | `ollama_models` | ollama `/root/.ollama` | Downloaded models |
-| `uploads_data` | backend + worker `/app/storage/uploads` | Uploaded spreadsheets (Phase 2) |
-| `research_data` | backend + worker `/app/storage/research` | Crawled pages, reports (Phase 4+) |
+| `uploads_data` | backend + worker `/app/storage/uploads` | Uploaded spreadsheets (file import) |
+| `research_data` | backend + worker `/app/storage/research` | Crawled pages, reports (crawling, research) |
 
 `docker compose down` keeps volumes; only `docker compose down -v` deletes them.
 
 ## Backend layout (`backend/app`)
 
 ```
-api/            HTTP routes: health, v1/system, v1/companies
+api/            HTTP routes: health, routes/system, routes/companies
 core/           settings, JSON logging, Redis client, storage paths
 db/             SQLAlchemy base and session
-models/         Company, CompanyWebsite, AuditLog
+models/         15 entities, see data-model.md
 schemas/        Pydantic request/response models
 repositories/   database access
-services/       business logic: company creation + dedup, normalization, health checks
+services/       business logic: company management + duplicate rules, normalization, health checks
 ai/             provider-neutral AIProvider interface, Ollama implementation, factory
 workers/        Celery app and tasks (system.ping is the test task)
 ```

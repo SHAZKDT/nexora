@@ -16,14 +16,8 @@ const COMPONENT_LABELS: Record<string, string> = {
   ai: "Local AI model",
 };
 
-// Shown as "coming in phase N" until those features exist; no numbers are invented.
-const UPCOMING = [
-  { label: "Imported files", phase: 2 },
-  { label: "Websites crawled", phase: 4 },
-  { label: "Companies researched", phase: 5 },
-  { label: "ICP matches", phase: 6 },
-  { label: "Open opportunities", phase: 7 },
-];
+// Shown as "Planned" until those features exist; no numbers are invented.
+const UPCOMING = ["Imported files", "Websites crawled", "Companies researched", "ICP matches", "Open opportunities"];
 
 export default function DashboardPage() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -88,11 +82,11 @@ export default function DashboardPage() {
             View all
           </Link>
         </Card>
-        {UPCOMING.map((item) => (
-          <Card key={item.label} className="px-5 py-4">
-            <p className="text-xs font-medium text-slate-500">{item.label}</p>
+        {UPCOMING.map((label) => (
+          <Card key={label} className="px-5 py-4">
+            <p className="text-xs font-medium text-slate-500">{label}</p>
             <div className="mt-2">
-              <Badge>Available in phase {item.phase}</Badge>
+              <Badge>Planned</Badge>
             </div>
           </Card>
         ))}

@@ -15,7 +15,7 @@ from collections.abc import Iterator  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import create_engine, event  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
@@ -29,6 +29,10 @@ from app.main import create_app  # noqa: E402
 def engine():
     if TEST_DATABASE_URL.startswith("sqlite"):
         eng = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+        @event.listens_for(eng, "connect")
+        def _sqlite_foreign_keys(dbapi_connection, _record):  # SQLite ignores FKs unless asked
+            dbapi_connection.execute("PRAGMA foreign_keys=ON")
     else:
         eng = create_engine(TEST_DATABASE_URL)
     Base.metadata.drop_all(eng)

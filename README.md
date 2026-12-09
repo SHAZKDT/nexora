@@ -10,14 +10,8 @@ The platform is built **phase by phase**; each phase is completed and tested bef
 | Phase | Scope | Status |
 |------:|-------|--------|
 | 1 | **Foundation** — Docker stack, FastAPI, PostgreSQL + Alembic, Redis, Celery, Ollama, storage volumes, Next.js shell | ✅ Done ([verification](docs/phase-1-verification.md)) |
-| 2 | File import — Excel/CSV upload, column mapping, validation, dedup, import reports | Planned |
-| 3 | Website discovery (approved search provider) and SSRF-safe URL policy (DNS/IP/redirect validation) | Planned |
-| 4 | Crawling — Crawl4AI/Playwright, robots.txt, rate limits, page selection, boilerplate removal, content hashing | Planned |
-| 5 | Extraction & AI analysis — activities, products, industries, signals; evidence linking; prompt-injection defences; caching | Planned |
-| 6 | ICP definition and deterministic weighted scoring | Planned |
-| 7 | Opportunity hypotheses and research reports (fact / inference / hypothesis / unknown) | Planned |
-| 8 | Salesperson dashboard, review workflow | Planned |
-| 9 | Authentication, roles, audit views, production hardening, throughput tuning (100–500 sites/day) | Planned |
+| 2 | **Database design & company management** — all 15 entities, company CRUD API, duplicate detection, normalization | ✅ Done ([data model](docs/data-model.md), [verification](docs/phase-2-verification.md)) |
+| Next | File import, website discovery, crawling, AI research, ICP scoring, opportunities, dashboard, authentication | Planned |
 
 ## Repository layout
 
@@ -132,22 +126,45 @@ went to reasoning and the answer was empty; with thinking off the answer arrives
 `format` was not enforced. AI output is therefore parsed and validated by the application, never trusted to
 match a schema.
 
-## API (Phase 1)
+## API
+
+Interactive docs: http://localhost:8000/docs (development).
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/health/live` | Process liveness |
 | GET | `/health/ready` | Database, Redis and file storage usable (503 otherwise) |
-| GET | `/api/v1/system/status` | Database, Redis, storage, workers and AI model status |
-| POST | `/api/v1/system/worker-ping` | Queue the Celery test task |
-| GET | `/api/v1/system/tasks/{id}` | Task state and result |
-| GET | `/api/v1/companies?search=&limit=&offset=` | List/search companies |
-| POST | `/api/v1/companies` | Create a company (409 duplicate, 422 invalid website) |
-| GET | `/api/v1/companies/{id}` | Company with websites |
+| GET | `/api/system/status` | Database, Redis, storage, workers and AI model status |
+| POST | `/api/system/worker-ping` | Queue the Celery test task |
+| GET | `/api/system/tasks/{id}` | Task state and result |
+| POST | `/api/companies` | Create a company (201; 409 if the website domain is taken; 422 invalid field) |
+| GET | `/api/companies` | List with filters `search`, `country`, `city`, `industry`, `company_status`, `duplicate_status`, `has_website`; `sort`; `limit` (≤200) / `offset` |
+| GET | `/api/companies/{id}` | Company with its websites |
+| PATCH | `/api/companies/{id}` | Change only the fields sent; `null` clears an optional field |
+| DELETE | `/api/companies/{id}` | Soft delete (204) |
+| GET | `/api/companies/{id}/research` | Research results, newest first (empty until research runs) |
+| POST | `/api/companies/{id}/websites` | Add a website (`primary`, `secondary`, `regional`, `product`, `other`) |
+| PATCH | `/api/companies/{id}/websites/{website_id}` | Change type or `verification_status` |
+| DELETE | `/api/companies/{id}/websites/{website_id}` | Remove a website |
 
-Duplicate detection is deterministic: same normalized domain (`https://www.Acme.com/about` → `acme.com`),
-or without a domain, same normalized name (`Acme GmbH & Co. KG` → `acme`) in the same country. Only
-`http`/`https` websites with public domain names are accepted. Every state change is written to `audit_logs`.
+Errors use `{"detail": {"message": ..., ...}}`; a 409 includes `existing_company_id`.
+
+### Duplicates and normalization
+
+All deterministic (no AI), and nothing is ever merged automatically:
+
+- **Same website domain** as an active company (`https://www.Acme.com/about` → `acme.com`, on its primary or
+  any other website): a certain duplicate. `POST` is refused with **409** and the existing company's id.
+- **Same normalized name** (`Acme GmbH & Co. KG` → `acme`) with the same or an unknown country: an uncertain
+  duplicate. The company **is created** with `duplicate_status: possible_duplicate` and a link to the match.
+  A salesperson reviews it and can `PATCH {"duplicate_status": "reviewed_distinct"}`; that decision is kept.
+- Different known countries are treated as different companies.
+- Websites must be `http`/`https` with a public domain name; LinkedIn URLs are reduced to
+  `https://www.linkedin.com/company/<slug>`.
+- `DELETE` is a soft delete: the company leaves lists and duplicate checks (its domain can be used again),
+  while its row, research history and audit trail are kept.
+
+Every change is written to `audit_logs` with old and new values.
 
 ## Development
 

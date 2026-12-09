@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 
 function cx(...classes: (string | false | null | undefined)[]) {
   return classes.filter(Boolean).join(" ");
@@ -29,7 +29,7 @@ export function PageHeader({ title, description, action }: { title: string; desc
   );
 }
 
-type ButtonVariant = "primary" | "secondary";
+type ButtonVariant = "primary" | "secondary" | "danger";
 
 export function Button({
   variant = "primary",
@@ -45,6 +45,7 @@ export function Button({
         "disabled:cursor-not-allowed disabled:opacity-50",
         variant === "primary" && "bg-brand-600 text-white hover:bg-brand-700",
         variant === "secondary" && "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+        variant === "danger" && "border border-rose-300 bg-white text-rose-700 hover:bg-rose-50",
         className,
       )}
     />
@@ -101,5 +102,30 @@ export function Alert({ tone = "red", children }: { tone?: "red" | "amber"; chil
     >
       {children}
     </div>
+  );
+}
+
+export function Select({
+  label,
+  id,
+  className,
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & { label?: string }) {
+  return (
+    <label htmlFor={id} className="block">
+      {label && <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>}
+      <select
+        id={id}
+        {...props}
+        className={cx(
+          "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm",
+          "focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600",
+          className,
+        )}
+      >
+        {children}
+      </select>
+    </label>
   );
 }

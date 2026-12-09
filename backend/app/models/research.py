@@ -1,0 +1,166 @@
+"""Evidence and findings.
+
+Every finding stored here must be traceable to a SourceDocument. JSON list fields hold
+findings in this shape (validated by app.schemas.research.Finding):
+
+    {"value": "Cold-chain logistics", "kind": "fact" | "inference" | "hypothesis" | "unknown",
+     "evidence": [{"source_document_id": "...", "quote": "exact supporting text"}]}
+"""
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from app.db.types import JSONType, str_enum
+from app.models.enums import (
+    ConfidenceLevel,
+    CrawlStatus,
+    Priority,
+    QualificationStatus,
+    ReviewStatus,
+    SourceType,
+)
+
+if TYPE_CHECKING:
+    from app.models.company import Company
+
+
+class SourceDocument(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """A piece of source material (usually one fetched web page) that findings cite as evidence."""
+
+    __tablename__ = "source_documents"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    crawl_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("crawl_jobs.id", ondelete="SET NULL"), index=True
+    )
+    source_url: Mapped[str | None] = mapped_column(String(2048))
+    source_type: Mapped[SourceType] = mapped_column(str_enum(SourceType, "source_type"), nullable=False)
+    page_title: Mapped[str | None] = mapped_column(String(1024))
+    # Cleaned text (navigation/footer boilerplate removed). Untrusted: never executed or followed.
+    extracted_text: Mapped[str | None] = mapped_column(Text)
+    # SHA-256 of extracted_text; used to skip re-processing unchanged pages.
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    crawl_status: Mapped[CrawlStatus] = mapped_column(str_enum(CrawlStatus, "crawl_status"), nullable=False)
+    # E.g. {"content_type": "text/html", "language": "en", "robots": "allowed", "char_count": 5231}.
+    evidence_metadata: Mapped[dict | None] = mapped_column(JSONType)
+
+    company: Mapped["Company"] = relationship(back_populates="source_documents")
+
+    __table_args__ = (
+        Index("ix_source_documents_company_id_content_hash", "company_id", "content_hash"),
+        Index("ix_source_documents_source_url", "source_url"),
+        Index("ix_source_documents_crawl_status", "crawl_status"),
+    )
+
+
+class CompanyResearch(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """One research result for a company. New runs add rows, so history is kept."""
+
+    __tablename__ = "company_research"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    research_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("research_jobs.id", ondelete="SET NULL"), index=True
+    )
+    research_summary: Mapped[str | None] = mapped_column(Text)
+    business_model: Mapped[str | None] = mapped_column(Text)
+    products_and_services: Mapped[list | None] = mapped_column(JSONType)
+    industries_served: Mapped[list | None] = mapped_column(JSONType)
+    locations: Mapped[list | None] = mapped_column(JSONType)
+    technologies: Mapped[list | None] = mapped_column(JSONType)
+    operational_signals: Mapped[list | None] = mapped_column(JSONType)
+    growth_signals: Mapped[list | None] = mapped_column(JSONType)
+    research_confidence: Mapped[ConfidenceLevel] = mapped_column(
+        str_enum(ConfidenceLevel, "confidence_level"), default=ConfidenceLevel.UNKNOWN, nullable=False
+    )
+    # Index of all evidence used: [{"source_document_id": "...", "source_url": "...", "quote": "..."}].
+    evidence_references: Mapped[list | None] = mapped_column(JSONType)
+    model_name: Mapped[str | None] = mapped_column(String(255))
+    prompt_version: Mapped[str | None] = mapped_column(String(50))
+
+    company: Mapped["Company"] = relationship(back_populates="research")
+
+    __table_args__ = (Index("ix_company_research_company_id_created_at", "company_id", "created_at"),)
+
+
+class LeadQualification(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Deterministic ICP scoring of a company against one ICP configuration version."""
+
+    __tablename__ = "lead_qualifications"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    icp_configuration_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("icp_configurations.id", ondelete="SET NULL"), index=True
+    )
+    company_research_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("company_research.id", ondelete="SET NULL"), index=True
+    )
+    icp_score: Mapped[float | None] = mapped_column(Float)
+    icp_version: Mapped[int | None] = mapped_column(Integer)
+    qualification_status: Mapped[QualificationStatus] = mapped_column(
+        str_enum(QualificationStatus, "qualification_status"), default=QualificationStatus.NEEDS_REVIEW, nullable=False
+    )
+    positive_signals: Mapped[list | None] = mapped_column(JSONType)
+    negative_signals: Mapped[list | None] = mapped_column(JSONType)
+    missing_information: Mapped[list | None] = mapped_column(JSONType)
+    explanation: Mapped[str | None] = mapped_column(Text)
+
+    company: Mapped["Company"] = relationship(back_populates="qualifications")
+
+    __table_args__ = (
+        CheckConstraint("icp_score IS NULL OR (icp_score >= 0 AND icp_score <= 100)", name="icp_score_range"),
+        Index("ix_lead_qualifications_company_id_created_at", "company_id", "created_at"),
+        Index("ix_lead_qualifications_qualification_status", "qualification_status"),
+        Index("ix_lead_qualifications_icp_score", "icp_score"),
+    )
+
+
+class Opportunity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A sales opportunity hypothesis. Stays pending_review until a salesperson reviews it."""
+
+    __tablename__ = "opportunities"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    company_research_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("company_research.id", ondelete="SET NULL"), index=True
+    )
+    product_and_service_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("products_and_services.id", ondelete="SET NULL"), index=True
+    )
+    opportunity_title: Mapped[str] = mapped_column(String(255), nullable=False)
+    opportunity_description: Mapped[str | None] = mapped_column(Text)
+    opportunity_category: Mapped[str | None] = mapped_column(String(100))
+    business_problem: Mapped[str | None] = mapped_column(Text)
+    suggested_solution: Mapped[str | None] = mapped_column(Text)
+    evidence: Mapped[list | None] = mapped_column(JSONType)
+    confidence: Mapped[ConfidenceLevel] = mapped_column(
+        str_enum(ConfidenceLevel, "confidence_level"), default=ConfidenceLevel.UNKNOWN, nullable=False
+    )
+    priority: Mapped[Priority] = mapped_column(str_enum(Priority, "priority"), default=Priority.MEDIUM, nullable=False)
+    review_status: Mapped[ReviewStatus] = mapped_column(
+        str_enum(ReviewStatus, "review_status"), default=ReviewStatus.PENDING_REVIEW, nullable=False
+    )
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_notes: Mapped[str | None] = mapped_column(Text)
+
+    company: Mapped["Company"] = relationship(back_populates="opportunities")
+
+    __table_args__ = (
+        Index("ix_opportunities_review_status", "review_status"),
+        Index("ix_opportunities_priority", "priority"),
+        Index("ix_opportunities_opportunity_category", "opportunity_category"),
+    )

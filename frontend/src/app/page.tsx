@@ -3,11 +3,11 @@ import Link from "next/link";
 import { Badge, Card } from "@/components/ui";
 
 const STEPS = [
-  { title: "Import companies", body: "Upload Excel or CSV lists. Duplicates are detected by domain and name.", phase: 2 },
-  { title: "Find & crawl websites", body: "Locate official sites and read permitted public pages, respecting robots.txt.", phase: 4 },
-  { title: "Understand each company", body: "Local AI extracts activities, products, industries and signals, with evidence.", phase: 5 },
-  { title: "Match your ICP", body: "Deterministic, weighted scoring against your Ideal Customer Profile.", phase: 6 },
-  { title: "Surface opportunities", body: "Evidence-backed hypotheses and research reports for salespeople to review.", phase: 7 },
+  { title: "Import companies", body: "Upload Excel or CSV lists. Duplicates are detected by domain and name." },
+  { title: "Find & crawl websites", body: "Locate official sites and read permitted public pages, respecting robots.txt." },
+  { title: "Understand each company", body: "Local AI extracts activities, products, industries and signals, with evidence." },
+  { title: "Match your ICP", body: "Deterministic, weighted scoring against your Ideal Customer Profile." },
+  { title: "Surface opportunities", body: "Evidence-backed hypotheses and research reports for salespeople to review." },
 ];
 
 export default function LandingPage() {
@@ -43,7 +43,7 @@ export default function LandingPage() {
           <Card key={step.title} className="px-5 py-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-400">Step {i + 1}</span>
-              <Badge>Phase {step.phase}</Badge>
+              <Badge>Planned</Badge>
             </div>
             <h3 className="mt-2 font-medium text-slate-900">{step.title}</h3>
             <p className="mt-1 text-sm text-slate-600">{step.body}</p>
@@ -51,7 +51,7 @@ export default function LandingPage() {
         ))}
       </div>
       <p className="mt-6 text-sm text-slate-500">
-        Available now: platform health on the dashboard and adding companies manually.
+        Available now: platform health on the dashboard, and managing companies (add, edit, archive, delete, duplicate review).
       </p>
     </div>
   );

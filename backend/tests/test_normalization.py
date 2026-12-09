@@ -1,6 +1,11 @@
 import pytest
 
-from app.services.normalization import InvalidURLError, normalize_company_name, normalize_website
+from app.services.normalization import (
+    InvalidURLError,
+    normalize_company_name,
+    normalize_linkedin_url,
+    normalize_website,
+)
 
 
 @pytest.mark.parametrize(
@@ -53,3 +58,23 @@ def test_normalize_website_valid(raw: str, url: str, domain: str) -> None:
 def test_normalize_website_rejects(raw: str) -> None:
     with pytest.raises(InvalidURLError):
         normalize_website(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("linkedin.com/company/Acme-Inc/about/", "https://www.linkedin.com/company/acme-inc"),
+        ("https://de.linkedin.com/company/acme?trk=x", "https://www.linkedin.com/company/acme"),
+        ("www.linkedin.com/in/Jane-Doe", "https://www.linkedin.com/in/jane-doe"),
+    ],
+)
+def test_normalize_linkedin_url(raw: str, expected: str) -> None:
+    assert normalize_linkedin_url(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["https://example.com/company/acme", "https://linkedin.com/feed", "notlinkedin.com/company/x"]
+)
+def test_normalize_linkedin_url_rejects(raw: str) -> None:
+    with pytest.raises(InvalidURLError):
+        normalize_linkedin_url(raw)
