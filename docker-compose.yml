@@ -1,0 +1,191 @@
+# Base stack (production-like). For local development, docker-compose.override.yml is
+# applied automatically and adds hot reload, the API port and test tooling.
+#
+#   Development:  docker compose up --build
+#   Production:   docker compose -f docker-compose.yml up -d --build
+#   NVIDIA GPU:   add -f docker-compose.gpu.yml
+#
+# Local AI: USE_DOCKER_OLLAMA in .env chooses where Ollama runs.
+#   y  the `ollama` service runs here; `ollama-init` downloads OLLAMA_MODEL only if it is
+#      not already in the ollama_models volume (never re-downloaded on restart)
+#   n  no Ollama container; the backend uses Ollama installed on this computer
+#      (host.docker.internal:11434), which must already have OLLAMA_MODEL pulled.
+# The switch works through profiles: COMPOSE_PROFILES=ollama-y (set in .env) enables the
+# services whose profile is "ollama-${USE_DOCKER_OLLAMA}", i.e. only when the flag is y.
+
+name: nexora
+
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_JSON: ${LOG_JSON:-true}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-sales_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sales_intelligence}}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  CELERY_BROKER_URL: redis://redis:6379/0
+  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  AI_PROVIDER: ${AI_PROVIDER:-ollama}
+  USE_DOCKER_OLLAMA: ${USE_DOCKER_OLLAMA:-y}
+  # Empty = derived from USE_DOCKER_OLLAMA (http://ollama:11434 or http://host.docker.internal:11434).
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+  AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-180}
+  AI_CONTEXT_TOKENS: ${AI_CONTEXT_TOKENS:-8192}
+  AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-1024}
+  AI_TEMPERATURE: ${AI_TEMPERATURE:-0.1}
+  AI_ENABLE_THINKING: ${AI_ENABLE_THINKING:-false}
+  AI_ALLOW_EXTERNAL_PROVIDERS: ${AI_ALLOW_EXTERNAL_PROVIDERS:-false}
+  STORAGE_ROOT: /app/storage
+
+# Uploaded spreadsheets and research artefacts (crawled pages, reports) persist in named volumes.
+x-storage-volumes: &storage-volumes
+  - uploads_data:/app/storage/uploads
+  - research_data:/app/storage/research
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sales_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-sales_intelligence}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - redis_data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
+    profiles: ["ollama-${USE_DOCKER_OLLAMA:-y}"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-15m}
+      # One request at a time and one model in memory: avoids memory spikes on modest hardware.
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+    volumes:
+      - ollama_models:/root/.ollama  # models persist here; never re-downloaded on restart
+    networks: [app]  # no published port: reachable only from inside the stack
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  # One-shot job (USE_DOCKER_OLLAMA=y only): downloads OLLAMA_MODEL into the ollama_models
+  # volume if, and only if, it is not there yet. Never restarted; no download when present.
+  ollama-init:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-latest}
+    profiles: ["ollama-${USE_DOCKER_OLLAMA:-y}"]
+    restart: "no"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+    volumes:
+      - ./docker/ollama/init-model.sh:/init-model.sh:ro
+    entrypoint: ["/bin/sh", "/init-model.sh"]
+    networks: [app]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    image: nexora-backend:latest
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+    volumes: *storage-volumes
+    networks: [app, data]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach Ollama on the host when USE_DOCKER_OLLAMA=n
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  celery_worker:
+    image: nexora-backend:latest
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=${CELERY_CONCURRENCY:-2}"]
+    environment:
+      <<: *backend-env
+    volumes: *storage-volumes
+    networks: [app, data]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach Ollama on the host when USE_DOCKER_OLLAMA=n
+    depends_on:
+      backend:  # backend applies migrations on start
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  frontend:
+    image: nexora-frontend:latest
+    build:
+      context: ./frontend
+      target: prod
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000
+    restart: unless-stopped
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
+    networks: [app]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  app: {}
+  # No outbound access and no published ports: only services on this network reach the databases.
+  data:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  ollama_models:
+  uploads_data:
+  research_data:

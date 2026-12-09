@@ -1,0 +1,60 @@
+"""Test setup.
+
+Tests run against TEST_DATABASE_URL (PostgreSQL inside Docker, see README) or, when unset,
+an in-memory SQLite database so pure-Python tests can run anywhere.
+"""
+
+import os
+
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+pysqlite:///:memory:")
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("LOG_JSON", "false")
+
+from collections.abc import Iterator  # noqa: E402
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+
+import app.models  # noqa: E402, F401
+from app.db.base import Base  # noqa: E402
+from app.db.session import get_db  # noqa: E402
+from app.main import create_app  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def engine():
+    if TEST_DATABASE_URL.startswith("sqlite"):
+        eng = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    else:
+        eng = create_engine(TEST_DATABASE_URL)
+    Base.metadata.drop_all(eng)
+    Base.metadata.create_all(eng)
+    yield eng
+    Base.metadata.drop_all(eng)
+    eng.dispose()
+
+
+@pytest.fixture
+def db_session(engine) -> Iterator[Session]:
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    session = factory()
+    try:
+        yield session
+    finally:
+        session.close()
+        # Clean tables between tests (children first).
+        with engine.begin() as conn:
+            for table in reversed(Base.metadata.sorted_tables):
+                conn.execute(table.delete())
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    application = create_app()
+    application.dependency_overrides[get_db] = lambda: db_session
+    with TestClient(application) as test_client:
+        yield test_client

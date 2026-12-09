@@ -1,0 +1,45 @@
+# Development overrides, applied automatically by `docker compose up`.
+# Hot reload for API, worker and frontend; API exposed on localhost for /docs.
+
+services:
+  # Dev images get their own tag so a production build never replaces them (and vice versa).
+  backend:
+    image: nexora-backend:dev
+    build:
+      target: dev
+    environment:
+      ENVIRONMENT: development
+      LOG_JSON: ${LOG_JSON:-false}
+      UVICORN_RELOAD: "true"
+      WATCHFILES_FORCE_POLLING: "true"  # file events don't cross Windows/macOS bind mounts reliably
+      TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sales_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sales_intelligence}_test
+    volumes:
+      - ./backend:/app
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+
+  celery_worker:
+    image: nexora-backend:dev
+    command: ["watchfiles", "--filter", "python", "celery -A app.workers.celery_app worker --loglevel=INFO --concurrency=${CELERY_CONCURRENCY:-2}", "app"]
+    environment:
+      ENVIRONMENT: development
+      LOG_JSON: ${LOG_JSON:-false}
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    image: nexora-frontend:dev
+    build:
+      target: dev
+    environment:
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_next:/app/.next
+
+volumes:
+  frontend_node_modules:
+  frontend_next:
