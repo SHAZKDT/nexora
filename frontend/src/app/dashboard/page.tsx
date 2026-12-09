@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Alert, Badge, Button, Card, CardHeader, PageHeader, StatusBadge } from "@/components/ui";
-import { api, type SystemStatus, type TaskState } from "@/lib/api";
+import { api, importsApi, type SystemStatus, type TaskState } from "@/lib/api";
 import { STATUS_REFRESH_MS } from "@/lib/config";
 
 const COMPONENT_LABELS: Record<string, string> = {
@@ -17,20 +17,26 @@ const COMPONENT_LABELS: Record<string, string> = {
 };
 
 // Shown as "Planned" until those features exist; no numbers are invented.
-const UPCOMING = ["Imported files", "Websites crawled", "Companies researched", "ICP matches", "Open opportunities"];
+const UPCOMING = ["Websites crawled", "Companies researched", "ICP matches", "Open opportunities"];
 
 export default function DashboardPage() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [companyCount, setCompanyCount] = useState<number | null>(null);
+  const [importCount, setImportCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ping, setPing] = useState<TaskState | null>(null);
   const [pinging, setPinging] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [system, companies] = await Promise.all([api.systemStatus(), api.listCompanies({ limit: 1 })]);
+      const [system, companies, imports] = await Promise.all([
+        api.systemStatus(),
+        api.listCompanies({ limit: 1 }),
+        importsApi.list({ limit: 1 }),
+      ]);
       setStatus(system);
       setCompanyCount(companies.total);
+      setImportCount(imports.total);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach the backend");
@@ -80,6 +86,13 @@ export default function DashboardPage() {
           <p className="mt-1 text-2xl font-semibold text-slate-900">{companyCount ?? "–"}</p>
           <Link href="/companies" className="mt-1 inline-block text-xs text-brand-700 hover:underline">
             View all
+          </Link>
+        </Card>
+        <Card className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Imports</p>
+          <p className="mt-1 text-2xl font-semibold text-slate-900">{importCount ?? "–"}</p>
+          <Link href="/imports" className="mt-1 inline-block text-xs text-brand-700 hover:underline">
+            Upload a spreadsheet
           </Link>
         </Card>
         {UPCOMING.map((label) => (

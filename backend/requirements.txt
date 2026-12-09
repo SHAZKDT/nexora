@@ -8,3 +8,10 @@ psycopg[binary]>=3.2,<4.0
 celery[redis]>=5.4,<6.0
 redis>=5.2,<7.0
 httpx>=0.27,<1.0
+python-multipart>=0.0.18
+pandas>=2.2,<3.0
+openpyxl>=3.1,<4.0
+# openpyxl uses defusedxml automatically when installed: protects against malicious XML in .xlsx files.
+defusedxml>=0.7,<1.0
+# Legacy .xls (BIFF) reading via pandas; pure Python, never runs macros.
+xlrd>=2.0,<3.0

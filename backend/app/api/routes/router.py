@@ -1,7 +1,8 @@
 from fastapi import APIRouter
 
-from app.api.routes import companies, system
+from app.api.routes import companies, imports, system
 
 api_router = APIRouter()
 api_router.include_router(system.router)
 api_router.include_router(companies.router)
+api_router.include_router(imports.router)

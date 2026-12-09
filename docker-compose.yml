@@ -36,6 +36,8 @@ x-backend-env: &backend-env
   AI_ENABLE_THINKING: ${AI_ENABLE_THINKING:-false}
   AI_ALLOW_EXTERNAL_PROVIDERS: ${AI_ALLOW_EXTERNAL_PROVIDERS:-false}
   STORAGE_ROOT: /app/storage
+  IMPORT_MAX_FILE_MB: ${IMPORT_MAX_FILE_MB:-20}
+  IMPORT_MAX_ROWS: ${IMPORT_MAX_ROWS:-50000}
 
 # Uploaded spreadsheets and research artefacts (crawled pages, reports) persist in named volumes.
 x-storage-volumes: &storage-volumes
@@ -161,9 +163,12 @@ services:
       target: prod
       args:
         BACKEND_INTERNAL_URL: http://backend:8000
+        IMPORT_MAX_FILE_MB: ${IMPORT_MAX_FILE_MB:-20}
     restart: unless-stopped
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
+      # Sizes the Next.js proxy's request buffer to fit uploads (see next.config.ts).
+      IMPORT_MAX_FILE_MB: ${IMPORT_MAX_FILE_MB:-20}
     ports:
       - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
     networks: [app]

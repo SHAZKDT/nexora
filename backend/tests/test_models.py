@@ -55,7 +55,11 @@ def build_graph(session) -> tuple[Company, User]:
     session.flush()
     session.add(
         ImportJob(
-            uploaded_file_id=upload.id, created_by_id=user.id, total_rows=10, column_mapping={"Company": "company_name"}
+            uploaded_file_id=upload.id,
+            file_format="xlsx",
+            created_by_id=user.id,
+            total_rows=10,
+            column_mapping={"company_name": "Company"},
         )
     )
 
@@ -128,7 +132,7 @@ def test_full_graph_and_defaults(db_session) -> None:
     assert (opp.review_status, opp.confidence, opp.priority) == ("pending_review", "unknown", "medium")
     assert acme.qualifications[0].qualification_status == "needs_review"
     assert acme.company_status == "active" and acme.duplicate_status == "none"
-    assert db_session.scalars(select(ImportJob)).one().status == "pending"
+    assert db_session.scalars(select(ImportJob)).one().status == "awaiting_confirmation"
 
 
 def test_deleting_a_company_row_cascades_to_its_data(db_session) -> None:

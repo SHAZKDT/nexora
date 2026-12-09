@@ -45,6 +45,26 @@ def create_app() -> FastAPI:
         response.headers["x-request-id"] = request_id
         return response
 
+    upload_limit = settings.import_max_file_bytes + 1024 * 1024  # file plus multipart overhead
+    upload_path = f"{settings.api_prefix}/imports"
+
+    @app.middleware("http")
+    async def limit_upload_size(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """Refuse oversized uploads before the body is read (the service enforces the exact limit too)."""
+        if request.method == "POST" and request.url.path.rstrip("/") == upload_path:
+            length = request.headers.get("content-length")
+            if length is not None and (not length.isdigit() or int(length) > upload_limit):
+                return JSONResponse(
+                    status_code=413,
+                    content={
+                        "detail": {
+                            "message": f"File is larger than the {settings.import_max_file_mb} MB limit.",
+                            "field": "file",
+                        }
+                    },
+                )
+        return await call_next(request)
+
     @app.exception_handler(ServiceError)
     async def service_error(request: Request, exc: ServiceError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.to_detail()})

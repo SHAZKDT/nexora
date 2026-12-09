@@ -15,7 +15,8 @@ CMD ["npm", "run", "dev"]
 
 FROM base AS builder
 ARG BACKEND_INTERNAL_URL=http://backend:8000
-ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL}
+ARG IMPORT_MAX_FILE_MB=20
+ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL} IMPORT_MAX_FILE_MB=${IMPORT_MAX_FILE_MB}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build

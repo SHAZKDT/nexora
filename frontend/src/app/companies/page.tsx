@@ -97,7 +97,7 @@ export default function CompaniesPage() {
     <>
       <PageHeader
         title="Companies"
-        description="Every company the platform knows about. Spreadsheet import arrives in a later phase."
+        description="Every company the platform knows about. Add them one at a time here, or upload a spreadsheet under Imports."
         action={<Button onClick={() => setShowForm((v) => !v)}>{showForm ? "Cancel" : "Add company"}</Button>}
       />
 

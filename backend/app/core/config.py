@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     # the uploads_data and research_data volumes; outside Docker it defaults to the repo's storage/.
     storage_root: Path = Path(__file__).resolve().parents[3] / "storage"
 
+    # --- Spreadsheet import ---
+    import_max_file_mb: int = Field(20, ge=1, le=500)
+    import_max_rows: int = Field(50_000, ge=1)
+    import_max_columns: int = Field(200, ge=1)
+    import_preview_rows: int = Field(10, ge=1, le=100)
+    # Limit on the unpacked size of an .xlsx (a zip archive), against "zip bombs".
+    import_max_uncompressed_mb: int = Field(250, ge=1)
+
     # --- Redis / Celery ---
     redis_url: str = "redis://redis:6379/0"
     celery_broker_url: str | None = None
@@ -74,6 +82,10 @@ class Settings(BaseSettings):
     @property
     def research_dir(self) -> Path:
         return self.storage_root / "research"
+
+    @property
+    def import_max_file_bytes(self) -> int:
+        return self.import_max_file_mb * 1024 * 1024
 
     @property
     def resolved_ollama_base_url(self) -> str:

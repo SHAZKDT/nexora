@@ -50,6 +50,21 @@ class JobStatus(enum.StrEnum):
     CANCELLED = "cancelled"
 
 
+class ImportStatus(enum.StrEnum):
+    AWAITING_CONFIRMATION = "awaiting_confirmation"  # uploaded and previewed; mapping not confirmed yet
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"  # finished; individual rows may still have been skipped (see issues)
+    FAILED = "failed"  # the import itself could not run (e.g. unreadable file)
+    CANCELLED = "cancelled"
+
+
+class ImportIssueType(enum.StrEnum):
+    INVALID_ROW = "invalid_row"  # not imported: failed validation
+    DUPLICATE = "duplicate"  # not imported: website domain already belongs to a company
+    POSSIBLE_DUPLICATE = "possible_duplicate"  # imported, flagged: same name as an existing company
+
+
 class SourceType(enum.StrEnum):
     WEBSITE_PAGE = "website_page"
     UPLOADED_FILE = "uploaded_file"

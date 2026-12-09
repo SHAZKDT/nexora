@@ -137,7 +137,7 @@ export class ApiError extends Error {
   }
 }
 
-function errorMessage(body: unknown, fallback: string): string {
+export function errorMessage(body: unknown, fallback: string): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") return detail;
@@ -187,4 +187,90 @@ export const api = {
   deleteCompany: (id: string) => request<null>(`/companies/${encodeURIComponent(id)}`, { method: "DELETE" }),
   companyResearch: (id: string) =>
     request<Page<CompanyResearch> & { company_id: string }>(`/companies/${encodeURIComponent(id)}/research`),
+};
+
+// ---- Imports ------------------------------------------------------------------------------
+
+export type ImportStatus = "awaiting_confirmation" | "queued" | "running" | "completed" | "failed" | "cancelled";
+export type ImportIssueType = "invalid_row" | "duplicate" | "possible_duplicate";
+
+export interface ImportJob {
+  id: string;
+  status: ImportStatus;
+  file_format: "csv" | "xlsx" | "xls";
+  sheet_name: string | null;
+  uploaded_file: { original_filename: string; size_bytes: number; sha256: string };
+  detected_columns: string[] | null;
+  column_mapping: Record<string, string> | null;
+  total_rows: number;
+  processed_rows: number;
+  created_rows: number;
+  duplicate_rows: number;
+  possible_duplicate_rows: number;
+  error_rows: number;
+  error_message: string | null;
+  progress_percent: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ImportDetail extends ImportJob {
+  preview_rows: Record<string, string>[] | null;
+  target_fields: { field: string; required: boolean }[];
+}
+
+export interface ImportIssue {
+  id: string;
+  row_number: number;
+  issue_type: ImportIssueType;
+  field: string | null;
+  message: string;
+  row_data: Record<string, string | null> | null;
+  company_id: string | null;
+  related_company_id: string | null;
+}
+
+/** Upload with progress reporting (fetch cannot report upload progress). */
+export function uploadImport(file: File, onProgress: (percent: number) => void): Promise<ImportDetail> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE_PATH}/imports`);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onload = () => {
+      let body: unknown = null;
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        /* non-JSON error page */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as ImportDetail);
+      else reject(new ApiError(xhr.status, errorMessage(body, `Upload failed (${xhr.status})`), body));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "Upload failed: could not reach the server", null));
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
+  });
+}
+
+export const importsApi = {
+  list: (query: { status?: ImportStatus; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) qs.set(key, String(value));
+    return request<Page<ImportJob>>(`/imports?${qs}`);
+  },
+  get: (id: string) => request<ImportDetail>(`/imports/${encodeURIComponent(id)}`),
+  confirm: (id: string, column_mapping: Record<string, string | null>) =>
+    request<ImportJob>(`/imports/${encodeURIComponent(id)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ column_mapping }),
+    }),
+  issues: (id: string, query: { issue_type?: ImportIssueType; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) qs.set(key, String(value));
+    return request<Page<ImportIssue>>(`/imports/${encodeURIComponent(id)}/errors?${qs}`);
+  },
+  reportUrl: (id: string, issueType?: ImportIssueType) =>
+    `${API_BASE_PATH}/imports/${encodeURIComponent(id)}/errors?format=csv${issueType ? `&issue_type=${issueType}` : ""}`,
 };

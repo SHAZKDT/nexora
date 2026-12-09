@@ -9,6 +9,8 @@ from app.models.enums import (
     ContactSource,
     CrawlStatus,
     DuplicateStatus,
+    ImportIssueType,
+    ImportStatus,
     JobStatus,
     Priority,
     QualificationStatus,
@@ -20,7 +22,7 @@ from app.models.enums import (
     WebsiteType,
 )
 from app.models.icp import ICPConfiguration, ProductAndService
-from app.models.imports import ImportJob, UploadedFile
+from app.models.imports import ImportJob, ImportRowIssue, UploadedFile
 from app.models.jobs import CrawlJob, ResearchJob
 from app.models.research import CompanyResearch, LeadQualification, Opportunity, SourceDocument
 from app.models.user import User
@@ -38,7 +40,10 @@ __all__ = [
     "CrawlStatus",
     "DuplicateStatus",
     "ICPConfiguration",
+    "ImportIssueType",
     "ImportJob",
+    "ImportRowIssue",
+    "ImportStatus",
     "JobStatus",
     "LeadQualification",
     "Opportunity",

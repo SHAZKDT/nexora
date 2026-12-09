@@ -5,6 +5,10 @@ an in-memory SQLite database so pure-Python tests can run anywhere.
 """
 
 import os
+import tempfile
+
+# Uploaded test files go to a throwaway folder, never the real uploads volume.
+os.environ["STORAGE_ROOT"] = tempfile.mkdtemp(prefix="nexora-test-storage-")
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL

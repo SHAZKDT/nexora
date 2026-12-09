@@ -10,7 +10,7 @@ celery_app = Celery(
     "nexora",
     broker=settings.broker_url,
     backend=settings.result_backend,
-    include=["app.workers.tasks.system"],
+    include=["app.workers.tasks.system", "app.workers.tasks.imports"],
 )
 celery_app.conf.update(
     task_serializer="json",
