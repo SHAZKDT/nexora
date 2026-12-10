@@ -123,6 +123,8 @@ class CompanySort(StrEnum):
     UPDATED_DESC = "-updated_at"
     NAME_ASC = "company_name"
     NAME_DESC = "-company_name"
+    ICP_DESC = "-icp_score"
+    ICP_ASC = "icp_score"
 
 
 class CompanyFilters(BaseModel):
@@ -133,10 +135,51 @@ class CompanyFilters(BaseModel):
     company_status: CompanyStatus | None = None
     duplicate_status: DuplicateStatus | None = None
     has_website: bool | None = None
+    research_status: Literal["in_progress", "researched", "failed", "crawled", "not_started"] | None = None
+    opportunity_status: Literal["to_review", "accepted", "rejected", "none"] | None = None
+    qualification_status: (
+        Literal["strong_fit", "potential_fit", "weak_fit", "disqualified", "needs_review", "not_scored"] | None
+    ) = None
+    min_icp_score: float | None = None
+    max_icp_score: float | None = None
+
+
+class CompanyListItem(CompanyRead):
+    """A company with its research, ICP and opportunity status (see app.services.company_overview)."""
+
+    research_status: str = "not_started"
+    qualification_status: str | None = None
+    icp_score: float | None = None
+    opportunity_status: str = "none"
+    opportunities_to_review: int = 0
+    opportunities_total: int = 0
 
 
 class CompanyPage(BaseModel):
-    items: list[CompanyRead]
+    items: list[CompanyListItem]
     total: int
     limit: int
     offset: int
+
+
+class CompanyFacets(BaseModel):
+    industries: list[str]
+    countries: list[str]
+    cities: list[str]
+    research_status_counts: dict[str, int]
+
+
+class BulkRequest(BaseModel):
+    action: Literal["crawl", "research", "discover", "qualify", "delete"]
+    company_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class BulkOutcome(BaseModel):
+    company_id: uuid.UUID
+    company_name: str | None
+    outcome: Literal["started", "skipped", "failed"]
+    message: str
+
+
+class BulkResult(BaseModel):
+    results: list[BulkOutcome]

@@ -46,7 +46,7 @@ def test_create_with_all_fields_and_get(client, db_session) -> None:
     assert fetched == body
 
     [entry] = db_session.scalars(select(AuditLog)).all()
-    assert (entry.action, entry.entity_id, entry.actor) == ("company.created", body["id"], "anonymous")
+    assert (entry.action, entry.entity_id, entry.actor) == ("company.created", body["id"], "tester@nexora.test")
 
 
 def test_blank_name_and_bad_urls_rejected(client) -> None:

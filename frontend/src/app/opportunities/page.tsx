@@ -163,7 +163,7 @@ export default function OpportunitiesPage() {
                   {all === 0 ? (
                     <>
                       No opportunities yet. They are found after AI research, using{" "}
-                      <Link href="/products" className="text-brand-700 hover:underline">our products and services</Link>.
+                      <Link href="/settings/products" className="text-brand-700 hover:underline">our products and services</Link>.
                     </>
                   ) : (
                     "No opportunities match these filters."

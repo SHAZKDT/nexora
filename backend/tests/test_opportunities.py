@@ -310,7 +310,7 @@ def active(db_session) -> list[Opportunity]:
 def test_discovery_stores_evidence_backed_opportunities(db_session, researched) -> None:
     job, provider = discover(db_session, researched, reply(hyp(), hyp(title="Invented", product_id="P5")))
     assert job.status == "completed" and job.kind == "opportunity_discovery" and job.attempts == 1
-    assert (job.prompt_version, job.model_name, job.source_count) == ("opportunity_discovery/1", "test-model:1b", 3)
+    assert (job.prompt_version, job.model_name, job.source_count) == ("opportunity_discovery/2", "test-model:1b", 3)
     prompt = provider.calls[0][1].content
     assert 'P1 "Route Planner"' in prompt and "E1 [verified, direct fact]" in prompt
     assert "Nothing like this is on the page" not in prompt  # unverified excerpt never offered

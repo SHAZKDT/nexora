@@ -60,8 +60,32 @@ def db_session(engine) -> Iterator[Session]:
                 conn.execute(table.delete())
 
 
+def signed_in_as(role: str = "admin", email: str = "tester@nexora.test"):
+    """A dependency override standing in for a signed-in user (real sign-in is tested in test_auth)."""
+    import uuid
+
+    from app.models.enums import UserRole
+    from app.services.auth_service import CurrentUser
+
+    user = CurrentUser(id=uuid.uuid4(), email=email, full_name="Test User", role=UserRole(role))
+    return lambda: user
+
+
 @pytest.fixture
 def client(db_session: Session) -> Iterator[TestClient]:
+    """API client signed in as an administrator."""
+    from app.api.deps import get_optional_user
+
+    application = create_app()
+    application.dependency_overrides[get_db] = lambda: db_session
+    application.dependency_overrides[get_optional_user] = signed_in_as("admin")
+    with TestClient(application) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def anonymous_client(db_session: Session) -> Iterator[TestClient]:
+    """API client with no session: only real sign-in works."""
     application = create_app()
     application.dependency_overrides[get_db] = lambda: db_session
     with TestClient(application) as test_client:

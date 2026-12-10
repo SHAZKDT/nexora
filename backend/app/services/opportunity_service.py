@@ -256,6 +256,7 @@ class OpportunityDiscoveryService:
             "evidence": render_evidence(evidence),
             "products": render_products(shortlist.products),
             "icp_challenges": _attr(icp_challenges) or "none configured",
+            "our_company": self._our_company(),
         }
         messages = ai.messages(**values)
         job.input_hash = rules.input_hash(
@@ -323,6 +324,20 @@ class OpportunityDiscoveryService:
             )
         warnings.append({"type": "opportunities_created", "count": len(assembly.candidates)})
         return self._finish(job, JobStatus.COMPLETED, None, warnings)
+
+    def _our_company(self) -> str:
+        from app.models.user import OrganizationProfile
+
+        profile = self.session.scalars(select(OrganizationProfile)).first()
+        if profile is None:
+            return "not described"
+        parts = [
+            profile.company_name,
+            profile.description or "",
+            f"Value proposition: {profile.value_proposition}" if profile.value_proposition else "",
+            f"Markets: {profile.target_markets}" if profile.target_markets else "",
+        ]
+        return " ".join(" ".join(p.split()) for p in parts if p)[:1200]
 
     def _opportunity(
         self, company_id: uuid.UUID, research_id: uuid.UUID, job_id: uuid.UUID, c: rules.Candidate

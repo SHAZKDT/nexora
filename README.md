@@ -16,7 +16,7 @@ The platform is built **phase by phase**; each phase is completed and tested bef
 | 5 | **Local AI company research** — Ollama via a provider abstraction, structured and validated research, verified evidence, research jobs | ✅ Done ([verification](docs/phase-5-verification.md)) |
 | 6 | **ICP configuration and lead qualification** — versioned ICP, product catalogue, deterministic 8-category scoring, explanations, recalculation | ✅ Done ([verification](docs/phase-6-verification.md)) |
 | 7 | **Sales opportunity discovery** — product catalogue, evidence-cited AI hypotheses, Python checks/scoring/dedup, review workflow | ✅ Done ([verification](docs/phase-7-verification.md)) |
-| Next | Dashboard and reporting, authentication | Planned |
+| 8 | **Salesperson dashboard** — sign-in with roles, dashboard, company list with status filters and bulk actions, jobs, settings and user management | ✅ Done ([verification](docs/phase-8-verification.md)) |
 
 ## Repository layout
 
@@ -57,8 +57,14 @@ Requirements: Docker with Compose v2. For `qwen3:8b` in Docker allow ~6 GB of di
 
    Add `-d` to run in the background. Migrations run automatically when the backend starts.
 
-4. Open the app at http://localhost:3000 (or the `FRONTEND_PORT` you set). In development the API docs are
-   at http://localhost:8000/docs.
+4. Create the first administrator (there is no default account or password; you are asked for one):
+
+   ```powershell
+   docker compose exec backend python -m app.cli create-user --email you@example.com --name "Your Name" --role admin
+   ```
+
+   Then open the app at http://localhost:3000 (or the `FRONTEND_PORT` you set) and sign in. Add colleagues
+   under *Settings → Users*. In development the API docs are at http://localhost:8000/docs.
 
 5. Check that everything works:
 
@@ -130,6 +136,9 @@ All settings come from environment variables; [.env.example](.env.example) lists
 | `AI_TEMPERATURE` | `0.1` | Low for consistent extraction |
 | `AI_ENABLE_THINKING` | `false` | Qwen reasoning mode; keep off for extraction (see model notes) |
 | `AI_ALLOW_EXTERNAL_PROVIDERS` | `false` | Must be enabled explicitly before any non-local AI provider is used |
+| `SESSION_TTL_HOURS` / `SESSION_IDLE_MINUTES` | `12` / `240` | A session ends this long after sign-in, or after this long unused |
+| `SESSION_COOKIE_SECURE` | production only | Send the session cookie over HTTPS only (set `true` behind HTTPS) |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Failed sign-ins before an account is locked, and for how long |
 | `FRONTEND_PORT` / `BACKEND_PORT` | `3000` / `8000` | Ports on localhost (backend only in development) |
 | `IMPORT_MAX_FILE_MB` / `IMPORT_MAX_ROWS` | `20` / `50000` | Upload limits; the file size limit also sizes the frontend proxy's request buffer |
 | `CRAWL_CONCURRENCY` | `2` | Companies crawled at the same time (one headless browser each) |
@@ -153,17 +162,31 @@ for hundreds of companies per day.
 
 ## API
 
-Interactive docs: http://localhost:8000/docs (development).
+Interactive docs: http://localhost:8000/docs (development). Every `/api` route except sign-in needs a
+signed-in session (401 otherwise) and a role allowed to use it (403 otherwise); see *Sign-in and roles*.
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/health/live` | Process liveness |
 | GET | `/health/ready` | Database, Redis and file storage usable (503 otherwise) |
+| POST | `/api/auth/login` | Sign in (`email`, `password`); sets an httpOnly session cookie |
+| POST | `/api/auth/logout` | Sign out (ends this session) |
+| GET | `/api/auth/me` | The signed-in user, role and permissions |
+| POST | `/api/auth/password` | Change your own password (other sessions are signed out) |
+| GET / POST | `/api/users` | Users / add a user with a temporary password (administrators) |
+| PATCH | `/api/users/{id}` | Change name, role or active state (administrators) |
+| POST | `/api/users/{id}/password` | Set a temporary password (administrators) |
+| GET | `/api/dashboard/summary` | Dashboard counts, job queue, unresolved failed jobs, recent activity |
+| GET | `/api/dashboard/queue`, `/api/dashboard/failed-jobs` | Job queue status; unresolved failed jobs (last 30 days) |
+| GET | `/api/companies/facets` | Industries, countries and cities for filters; companies per research status |
+| POST | `/api/companies/bulk` | `crawl`, `research`, `discover`, `qualify` or `delete` up to 200 companies; a result per company |
+| GET / PUT | `/api/settings/organization` | Our company profile (changes: managers and administrators) |
+| GET | `/api/settings/ai`, `/api/settings/crawler` | Effective AI and crawler configuration (read-only, from `.env`) |
 | GET | `/api/system/status` | Database, Redis, storage, workers and AI model status |
 | POST | `/api/system/worker-ping` | Queue the Celery test task |
 | GET | `/api/system/tasks/{id}` | Task state and result |
 | POST | `/api/companies` | Create a company (201; 409 if the website domain is taken; 422 invalid field) |
-| GET | `/api/companies` | List with filters `search`, `country`, `city`, `industry`, `company_status`, `duplicate_status`, `has_website`; `sort`; `limit` (≤200) / `offset` |
+| GET | `/api/companies` | List with filters `search`, `country`, `city`, `industry`, `company_status`, `duplicate_status`, `has_website`; `sort`; `limit` (≤200) / `offset`; also `research_status`, `qualification_status`, `min_icp_score`, `opportunity_status`, `city`, and `sort=-icp_score`. Each row carries its research, ICP and opportunity status |
 | GET | `/api/companies/{id}` | Company with its websites |
 | PATCH | `/api/companies/{id}` | Change only the fields sent; `null` clears an optional field |
 | DELETE | `/api/companies/{id}` | Soft delete (204) |
@@ -360,7 +383,7 @@ company types, and disqualifying conditions). The local model does the reading; 
    data are left out; the rest are numbered `P1…` and ranked by keyword match. Companies disqualified by the
    ICP are skipped. Research text is neutralized again against prompt injection.
 2. **The local model proposes** at most three hypotheses (one call per company, prompt
-   `opportunity_discovery/1`): title, product id, business problem and whether it is a verified fact, an
+   `opportunity_discovery/2`, which also receives our company profile from *Settings*): title, product id, business problem and whether it is a verified fact, an
    inference or a hypothesis, cited evidence ids, proposed solution, expected outcome, assumptions, missing
    information and sales discovery questions. "No fit" is a valid answer.
 3. **Python checks and scores.** A hypothesis is dropped if it names a product we do not sell or cites no valid
@@ -380,6 +403,51 @@ company types, and disqualifying conditions). The local model does the reading; 
 Discovery runs after AI research (on the research queue, one model call at a time) or from *Find
 opportunities* on the company page; identical input reuses the earlier result. Changing products does not
 re-run the model automatically, since each run takes minutes on a CPU.
+
+### Sign-in and roles
+
+Everyone signs in with email and password; there is no default account (the first administrator is created
+with `python -m app.cli create-user`, see *Getting started*).
+
+| Role | May |
+|------|-----|
+| Salesperson (`sales`) | Read everything; add and edit companies, import, research websites, run AI research and opportunity discovery, review and edit opportunities, score a company |
+| Manager (`manager`) | Also change the ICP and products, recalculate all scores, delete companies, edit the company profile |
+| Administrator (`admin`) | Also manage users |
+
+- **Enforced by the API.** One table (`backend/app/core/permissions.py`) maps every write route to a
+  permission; a test fails if a route is missing, and unlisted writes are refused. The UI only hides what a
+  role cannot do.
+- **Passwords** are hashed with scrypt; at least 12 characters. An administrator gives new users a temporary
+  password, which they must replace at first sign-in. Five failed sign-ins lock the account for 15 minutes;
+  a wrong email and a wrong password get the same answer.
+- **Sessions** are random tokens in an httpOnly, SameSite=Lax cookie (only a hash is stored). They end
+  after 12 hours, after 4 hours unused, on sign-out, on a password change (other sessions) and when a user is
+  deactivated. At least one active administrator always remains.
+- Every sign-in, failed sign-in, user change and data change is in the audit log with the user's email.
+
+### Salesperson dashboard
+
+- **Dashboard:** companies imported, researched, awaiting research and in progress; strong and potential
+  fits; opportunities found and waiting for review; failed jobs; job queue; recent activity. All are counts
+  from the database; nothing is estimated or sampled.
+- **Companies:** search; filter by industry, country, location, ICP fit, minimum ICP score, research status
+  and opportunity status; sort by date, name or ICP score; page size and paging. Select companies to research
+  their websites, run AI research, find opportunities, score them or delete them (with confirmation; each
+  company reports started or why it was skipped).
+- **Company page:** overview, websites, AI research report (summary, products and services, industries,
+  locations, technologies, growth and operational signals, evidence), ICP score and explanation,
+  opportunities, website pages read, and the history of every crawl, AI research and discovery run.
+- **Opportunities:** the Phase 7 dashboard and workspace (problem, solution, evidence, confidence, priority,
+  discovery questions, review).
+- **Imports:** uploaded files with imported, duplicate and invalid rows and status.
+- **Jobs:** queue (running and waiting per step), unresolved failures with *Retry*, and recent jobs with
+  progress and duration, refreshed while anything runs.
+- **Settings:** company profile, products and services, ICP, the effective AI model and crawler settings
+  (read-only: they come from `.env`), and users.
+
+Loading, empty and error states are shown everywhere; actions that change or remove data ask for
+confirmation; the layout adapts to phones (menu button) and wide tables scroll inside their card.
 
 **Website discovery.** Companies without a website are marked `website_discovery_required` and cannot be
 crawled. There is a search connector interface (`backend/app/connectors/search`) but **no search provider is

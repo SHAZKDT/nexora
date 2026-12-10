@@ -5,10 +5,13 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { CrawlPanel, SourcesPanel } from "@/components/crawl";
+import { useAuth } from "@/components/auth";
+import { useConfirm } from "@/components/dialog";
+import { ResearchHistory } from "@/components/jobs";
 import { CompanyOpportunities } from "@/components/opportunities";
 import { QualificationCard } from "@/components/qualification";
 import { ResearchFindings } from "@/components/research";
-import { Alert, Badge, Button, Card, CardHeader, PageHeader } from "@/components/ui";
+import { Alert, Badge, Button, Card, CardHeader, LoadingState, PageHeader } from "@/components/ui";
 import { api, type Company, type CompanyUpdate } from "@/lib/api";
 
 function Field({ label, value, href }: { label: string; value: string | null; href?: string }) {
@@ -31,6 +34,8 @@ function Field({ label, value, href }: { label: string; value: string | null; hr
 }
 
 export default function CompanyDetailPage() {
+  const { can } = useAuth();
+  const [confirm, dialog] = useConfirm();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [company, setCompany] = useState<Company | null>(null);
@@ -64,7 +69,14 @@ export default function CompanyDetailPage() {
   }
 
   async function remove() {
-    if (!company || !window.confirm(`Delete ${company.company_name}? It will be hidden from all lists.`)) return;
+    if (!company) return;
+    const ok = await confirm({
+      title: `Delete ${company.company_name}?`,
+      body: "It disappears from lists and duplicate checks. Its history is kept in the audit log.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await api.deleteCompany(id);
@@ -85,6 +97,8 @@ export default function CompanyDetailPage() {
           <Alert>{error}</Alert>
         </div>
       )}
+      {dialog}
+      {!company && !error && <LoadingState label="Loading the company…" />}
       {company && (
         <>
           <PageHeader
@@ -92,18 +106,20 @@ export default function CompanyDetailPage() {
             description={company.primary_domain ?? "No website on file"}
             action={
               <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    void update({ company_status: company.company_status === "active" ? "archived" : "active" })
-                  }
-                >
-                  {company.company_status === "active" ? "Archive" : "Restore"}
-                </Button>
-                <Button variant="danger" disabled={busy} onClick={() => void remove()}>
-                  Delete
-                </Button>
+                {can("research") && (
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void update({ company_status: company.company_status === "active" ? "archived" : "active" })}
+                  >
+                    {company.company_status === "active" ? "Archive" : "Restore"}
+                  </Button>
+                )}
+                {can("delete_companies") && (
+                  <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+                    Delete
+                  </Button>
+                )}
               </div>
             }
           />
@@ -119,11 +135,7 @@ export default function CompanyDetailPage() {
                     </Link>{" "}
                     (same name). Records are never merged automatically.
                   </span>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void update({ duplicate_status: "reviewed_distinct" })}
-                  >
+                  <Button variant="secondary" disabled={busy} onClick={() => void update({ duplicate_status: "reviewed_distinct" })}>
                     Not a duplicate
                   </Button>
                 </div>
@@ -190,15 +202,40 @@ export default function CompanyDetailPage() {
             </Card>
           </div>
 
-          <div className="mt-6 space-y-6">
-            <CrawlPanel company={company} onFinished={refreshSources} />
-            <SourcesPanel companyId={company.id} refreshKey={sourcesVersion} />
-          </div>
+          <nav
+            aria-label="Sections"
+            className="sticky top-0 z-10 -mx-1 mt-6 flex flex-wrap gap-1 bg-slate-50/95 px-1 py-2 text-sm backdrop-blur"
+          >
+            {[
+              ["#research", "Research report"],
+              ["#icp", "ICP score"],
+              ["#opportunities", "Opportunities"],
+              ["#website", "Website and sources"],
+              ["#history", "Research history"],
+            ].map(([href, label]) => (
+              <a key={href} href={href} className="rounded-md px-2.5 py-1 text-slate-600 hover:bg-white hover:text-slate-900">
+                {label}
+              </a>
+            ))}
+          </nav>
 
-          <div className="mt-6 space-y-6">
-            <QualificationCard companyId={company.id} refreshKey={sourcesVersion} />
-            <CompanyOpportunities companyId={company.id} refreshKey={sourcesVersion} />
-            <ResearchFindings companyId={company.id} refreshKey={sourcesVersion} />
+          <div className="mt-4 space-y-6">
+            <section id="research" className="scroll-mt-14">
+              <ResearchFindings companyId={company.id} refreshKey={sourcesVersion} />
+            </section>
+            <section id="icp" className="scroll-mt-14">
+              <QualificationCard companyId={company.id} refreshKey={sourcesVersion} />
+            </section>
+            <section id="opportunities" className="scroll-mt-14">
+              <CompanyOpportunities companyId={company.id} refreshKey={sourcesVersion} />
+            </section>
+            <section id="website" className="scroll-mt-14 space-y-6">
+              <CrawlPanel company={company} onFinished={refreshSources} />
+              <SourcesPanel companyId={company.id} refreshKey={sourcesVersion} />
+            </section>
+            <section id="history" className="scroll-mt-14">
+              <ResearchHistory companyId={company.id} refreshKey={sourcesVersion} />
+            </section>
           </div>
         </>
       )}

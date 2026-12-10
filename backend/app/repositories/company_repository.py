@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.company import Company, CompanyWebsite
 from app.models.research import CompanyResearch
 from app.schemas.company import CompanyFilters, CompanySort
+from app.services import company_overview as overview
 
 _SORTS = {
     CompanySort.CREATED_DESC: (Company.created_at.desc(), Company.id),
@@ -84,11 +85,26 @@ class CompanyRepository:
             stmt = stmt.where(Company.duplicate_status == filters.duplicate_status)
         if filters.has_website is not None:
             stmt = stmt.where(Company.website.is_not(None) if filters.has_website else Company.website.is_(None))
+        qualification = overview.current_qualification()
+        stmt = stmt.outerjoin(qualification, qualification.c.company_id == Company.id)
+        stmt = overview.apply_status_filters(
+            stmt,
+            research_status=filters.research_status,
+            opportunity_status=filters.opportunity_status,
+            qualification=qualification,
+            qualification_status=filters.qualification_status,
+            min_icp_score=filters.min_icp_score,
+            max_icp_score=filters.max_icp_score,
+        )
+        order = {
+            CompanySort.ICP_DESC: (qualification.c.q_score.desc().nulls_last(), Company.id),
+            CompanySort.ICP_ASC: (qualification.c.q_score.asc().nulls_last(), Company.id),
+        }.get(sort) or _SORTS[sort]
 
         total = self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         items = self.session.scalars(
             stmt.options(selectinload(Company.websites), selectinload(Company.possible_duplicate_of))
-            .order_by(*_SORTS[sort])
+            .order_by(*order)
             .limit(limit)
             .offset(offset)
         ).all()

@@ -31,7 +31,7 @@ from app.models.icp import ICPConfiguration, ProductAndService
 from app.models.imports import ImportJob, ImportRowIssue, UploadedFile
 from app.models.jobs import CrawlJob, CrawlPage, ResearchJob
 from app.models.research import CompanyResearch, LeadQualification, Opportunity, SourceDocument
-from app.models.user import User
+from app.models.user import OrganizationProfile, User, UserSession
 
 __all__ = [
     "AuditLog",
@@ -67,7 +67,9 @@ __all__ = [
     "SourceDocument",
     "SourceType",
     "UploadedFile",
+    "OrganizationProfile",
     "User",
+    "UserSession",
     "UserRole",
     "VerificationStatus",
     "WebsiteDiscoveryStatus",

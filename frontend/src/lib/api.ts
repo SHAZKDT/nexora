@@ -64,6 +64,13 @@ export interface Company {
   created_at: string;
   updated_at: string;
   websites: CompanyWebsite[];
+  // Present in company list results (Phase 8).
+  research_status?: ResearchStatus;
+  qualification_status?: QualificationStatus | null;
+  icp_score?: number | null;
+  opportunity_status?: OpportunityStatus;
+  opportunities_to_review?: number;
+  opportunities_total?: number;
 }
 
 export interface Page<T> {
@@ -91,12 +98,18 @@ export type CompanyUpdate = Partial<{ [K in keyof CompanyCreate]: CompanyCreate[
   duplicate_status?: "reviewed_distinct";
 };
 
-export type CompanySort = "-created_at" | "created_at" | "-updated_at" | "company_name" | "-company_name";
+export type CompanySort = "-created_at" | "created_at" | "-updated_at" | "company_name" | "-company_name" | "-icp_score" | "icp_score";
 
 export interface CompanyQuery {
   search?: string;
   country?: string;
   industry?: string;
+  city?: string;
+  research_status?: ResearchStatus;
+  opportunity_status?: OpportunityStatus;
+  qualification_status?: QualificationStatus | "not_scored";
+  min_icp_score?: number;
+  max_icp_score?: number;
   company_status?: CompanyStatus;
   duplicate_status?: DuplicateStatus;
   has_website?: boolean;
@@ -210,8 +223,15 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const text = await res.text();
   const body: unknown = text ? JSON.parse(text) : null;
+  if (res.status === 401 && !path.startsWith("/auth/")) notifySignedOut();
   if (!res.ok) throw new ApiError(res.status, errorMessage(body, `Request failed (${res.status})`), body);
   return body as T;
+}
+
+/** The session ended (expired, signed out elsewhere): the app shell sends the user to the sign-in page. */
+export const SIGNED_OUT_EVENT = "nexora:signed-out";
+export function notifySignedOut() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
 }
 
 /** Drop empty strings so optional fields are omitted rather than sent as "". */
@@ -232,8 +252,7 @@ export const api = {
     return request<Page<Company>>(`/companies?${qs}`);
   },
   getCompany: (id: string) => request<Company>(`/companies/${encodeURIComponent(id)}`),
-  createCompany: (data: CompanyCreate) =>
-    request<Company>("/companies", { method: "POST", body: JSON.stringify(compact(data)) }),
+  createCompany: (data: CompanyCreate) => request<Company>("/companies", { method: "POST", body: JSON.stringify(compact(data)) }),
   updateCompany: (id: string, data: CompanyUpdate) =>
     request<Company>(`/companies/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCompany: (id: string) => request<null>(`/companies/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -288,6 +307,7 @@ export function uploadImport(file: File, onProgress: (percent: number) => void):
     xhr.open("POST", `${API_BASE_PATH}/imports`);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => {
+      if (xhr.status === 401) notifySignedOut();
       let body: unknown = null;
       try {
         body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
@@ -396,8 +416,7 @@ const qs = (query: object) =>
   ).toString();
 
 export const crawlApi = {
-  start: (companyId: string) =>
-    request<CrawlJob>(`/companies/${encodeURIComponent(companyId)}/crawl`, { method: "POST" }),
+  start: (companyId: string) => request<CrawlJob>(`/companies/${encodeURIComponent(companyId)}/crawl`, { method: "POST" }),
   list: (query: { status?: CrawlJobStatus; company_id?: string; limit?: number; offset?: number } = {}) =>
     request<Page<CrawlJob>>(`/crawl-jobs?${qs(query)}`),
   get: (id: string) => request<CrawlJobDetail>(`/crawl-jobs/${encodeURIComponent(id)}`),
@@ -409,10 +428,8 @@ export const crawlApi = {
 };
 
 export const researchApi = {
-  start: (companyId: string) =>
-    request<ResearchJob>(`/companies/${encodeURIComponent(companyId)}/research`, { method: "POST" }),
-  jobs: (companyId: string, limit = 1) =>
-    request<Page<ResearchJob>>(`/research-jobs?${qs({ company_id: companyId, limit })}`),
+  start: (companyId: string) => request<ResearchJob>(`/companies/${encodeURIComponent(companyId)}/research`, { method: "POST" }),
+  jobs: (companyId: string, limit = 1) => request<Page<ResearchJob>>(`/research-jobs?${qs({ company_id: companyId, limit })}`),
   results: (companyId: string) =>
     request<Page<CompanyResearch> & { company_id: string }>(`/companies/${encodeURIComponent(companyId)}/research?limit=1`),
 };
@@ -542,8 +559,14 @@ export const qualificationApi = {
   updateProduct: (id: string, body: Partial<ProductInput>) =>
     request<Product>(`/products/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteProduct: (id: string) => request<null>(`/products/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  table: (query: { status?: QualificationStatus; min_score?: number; search?: string; sort?: QualificationSort; limit?: number; offset?: number }) =>
-    request<QualificationTable>(`/qualifications?${qs(query)}`),
+  table: (query: {
+    status?: QualificationStatus;
+    min_score?: number;
+    search?: string;
+    sort?: QualificationSort;
+    limit?: number;
+    offset?: number;
+  }) => request<QualificationTable>(`/qualifications?${qs(query)}`),
   recalculate: () => request<{ queued: boolean }>("/qualifications/recalculate", { method: "POST" }),
   company: (companyId: string) =>
     request<{ current: Qualification | null; history: Qualification[] }>(`/companies/${encodeURIComponent(companyId)}/qualification`),
@@ -555,13 +578,7 @@ export const qualificationApi = {
 export type ReviewStatus = "pending_review" | "accepted" | "rejected" | "needs_more_info";
 export type ProblemBasis = "verified_fact" | "inference" | "hypothesis";
 export type RejectionReason =
-  | "not_relevant"
-  | "wrong_product"
-  | "insufficient_evidence"
-  | "incorrect_facts"
-  | "already_customer"
-  | "bad_timing"
-  | "other";
+  "not_relevant" | "wrong_product" | "insufficient_evidence" | "incorrect_facts" | "already_customer" | "bad_timing" | "other";
 export type OpportunitySort = "priority" | "-priority_score" | "-confidence_score" | "-created_at" | "company_name";
 
 export interface OpportunityEvidence {
@@ -652,4 +669,130 @@ export const opportunityApi = {
     ),
   discover: (companyId: string) =>
     request<ResearchJob>(`/companies/${encodeURIComponent(companyId)}/opportunities/discover`, { method: "POST" }),
+};
+
+// ---- sign-in, users, settings, dashboard (Phase 8) ------------------------------------------------
+
+export type Role = "admin" | "manager" | "sales";
+export type PermissionName = "read" | "research" | "manage_icp" | "delete_companies" | "manage_settings" | "manage_users";
+
+export interface Me {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  must_change_password: boolean;
+  permissions: PermissionName[];
+}
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  is_active: boolean;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  locked_until: string | null;
+  created_at: string;
+}
+
+export const authApi = {
+  me: () => request<Me>("/auth/me"),
+  login: (email: string, password: string) => request<Me>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  logout: () => request<null>("/auth/logout", { method: "POST" }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<null>("/auth/password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
+};
+
+export const usersApi = {
+  list: () => request<UserAccount[]>("/users"),
+  create: (body: { email: string; full_name: string; role: Role; password: string }) =>
+    request<UserAccount>("/users", { method: "POST", body: JSON.stringify(body) }),
+  update: (id: string, body: Partial<Pick<UserAccount, "full_name" | "role" | "is_active">>) =>
+    request<UserAccount>(`/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  resetPassword: (id: string, password: string) =>
+    request<UserAccount>(`/users/${encodeURIComponent(id)}/password`, { method: "POST", body: JSON.stringify({ password }) }),
+};
+
+export interface OrganizationProfile {
+  company_name: string;
+  website: string | null;
+  description: string | null;
+  value_proposition: string | null;
+  target_markets: string | null;
+  updated_by?: string | null;
+  updated_at?: string;
+}
+
+export const settingsApi = {
+  organization: () => request<OrganizationProfile | null>("/settings/organization"),
+  saveOrganization: (body: OrganizationProfile) =>
+    request<OrganizationProfile>("/settings/organization", { method: "PUT", body: JSON.stringify(body) }),
+  ai: () => request<Record<string, string | number | boolean>>("/settings/ai"),
+  crawler: () => request<Record<string, string | number | boolean>>("/settings/crawler"),
+};
+
+export interface QueueStatus {
+  crawl: { pending: number; running: number };
+  ai_research: { pending: number; running: number };
+  discovery: { pending: number; running: number };
+}
+
+export interface FailedJob {
+  kind: "crawl" | "ai_research" | "discovery";
+  job_id: string;
+  company_id: string;
+  company_name: string;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface ActivityItem {
+  occurred_at: string;
+  actor: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  details: Record<string, unknown> | null;
+}
+
+export interface DashboardSummary {
+  companies: { total: number; researched: number; awaiting_research: number; in_progress: number; failed: number };
+  qualification: { icp: { name: string; version: number } | null; strong_fit: number; potential_fit: number; needs_review: number };
+  opportunities: { total: number; to_review: number; accepted: number; rejected: number };
+  imports: { total: number };
+  queue: QueueStatus;
+  failed_jobs: { count: number; window_days: number; items: FailedJob[] };
+  recent_activity: ActivityItem[];
+}
+
+export const dashboardApi = {
+  summary: () => request<DashboardSummary>("/dashboard/summary"),
+  queue: () => request<QueueStatus>("/dashboard/queue"),
+  failedJobs: () => request<{ items: FailedJob[]; window_days: number }>("/dashboard/failed-jobs"),
+};
+
+export type ResearchStatus = "in_progress" | "researched" | "failed" | "crawled" | "not_started";
+export type OpportunityStatus = "to_review" | "accepted" | "rejected" | "none";
+export type BulkAction = "crawl" | "research" | "discover" | "qualify" | "delete";
+
+export interface CompanyFacets {
+  industries: string[];
+  countries: string[];
+  cities: string[];
+  research_status_counts: Partial<Record<ResearchStatus, number>>;
+}
+
+export interface BulkOutcome {
+  company_id: string;
+  company_name: string | null;
+  outcome: "started" | "skipped" | "failed";
+  message: string;
+}
+
+export const companyListApi = {
+  facets: () => request<CompanyFacets>("/companies/facets"),
+  bulk: (action: BulkAction, company_ids: string[]) =>
+    request<{ results: BulkOutcome[] }>("/companies/bulk", { method: "POST", body: JSON.stringify({ action, company_ids }) }),
 };

@@ -1,102 +1,101 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { CrawlJobRow, isCrawlActive } from "@/components/crawl";
-import { Alert, Card, PageHeader, Select } from "@/components/ui";
-import { crawlApi, type CrawlJob, type CrawlJobStatus, type Page } from "@/lib/api";
+import { aiRow, crawlRow, FailedJobsCard, JobTable, QueueStatusCard, type JobRow } from "@/components/jobs";
+import { Card, CardHeader, ErrorState, LoadingState, PageHeader, Select } from "@/components/ui";
+import { crawlApi, dashboardApi, request, type FailedJob, type QueueStatus, type ResearchJob } from "@/lib/api";
 
-export default function ResearchPage() {
-  const [jobs, setJobs] = useState<Page<CrawlJob> | null>(null);
-  const [status, setStatus] = useState<CrawlJobStatus | "">("");
+type Kind = "" | "crawl" | "company_research" | "opportunity_discovery";
+
+export default function JobsPage() {
+  const [queue, setQueue] = useState<QueueStatus | null>(null);
+  const [failed, setFailed] = useState<{ items: FailedJob[]; window_days: number } | null>(null);
+  const [rows, setRows] = useState<JobRow[] | null>(null);
+  const [kind, setKind] = useState<Kind>("");
+  const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setJobs(await crawlApi.list({ status: status || undefined, limit: 100 }));
+      const wantCrawl = kind === "" || kind === "crawl";
+      const wantAi = kind !== "crawl";
+      const aiStatus = status === "partial" ? "completed" : status;
+      const [q, f, crawls, ai] = await Promise.all([
+        dashboardApi.queue(),
+        dashboardApi.failedJobs(),
+        wantCrawl ? crawlApi.list({ status: (status || undefined) as never, limit: 50 }) : Promise.resolve({ items: [] }),
+        wantAi
+          ? request<{ items: ResearchJob[] }>(
+              `/research-jobs?limit=50${kind ? `&kind=${kind}` : ""}${aiStatus ? `&status=${aiStatus}` : ""}`,
+            )
+          : Promise.resolve({ items: [] as ResearchJob[] }),
+      ]);
+      setQueue(q);
+      setFailed(f);
+      setRows([...crawls.items.map(crawlRow), ...ai.items.map(aiRow)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100));
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load crawl jobs");
+      setError(e instanceof Error ? e.message : "Could not load jobs");
     }
-  }, [status]);
+  }, [kind, status]);
+
+  const busy = !!queue && Object.values(queue).some((q) => q.pending + q.running > 0);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  const anyActive = jobs?.items.some((j) => isCrawlActive(j.status)) ?? false;
   useEffect(() => {
-    if (!anyActive) return;
-    const timer = setInterval(() => void load(), 3000);
-    return () => clearInterval(timer);
-  }, [anyActive, load]);
+    if (!busy) return;
+    const t = setInterval(() => void load(), 5000); // live progress while anything runs
+    return () => clearInterval(t);
+  }, [busy, load]);
 
   return (
     <>
       <PageHeader
-        title="Research"
-        description="Website crawls across all companies. Start research from a company's page."
-        action={
-          <div className="w-44">
-            <Select id="crawl-status" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as CrawlJobStatus | "")}>
-              <option value="">All statuses</option>
-              {(["pending", "running", "completed", "partial", "failed", "cancelled"] as const).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </Select>
-          </div>
-        }
+        title="Jobs"
+        description="Website research, AI research and opportunity discovery runs: what is queued, running, finished or failed."
       />
       {error && (
         <div className="mb-4">
-          <Alert>{error}</Alert>
+          <ErrorState message={error} onRetry={() => void load()} />
         </div>
       )}
+      <div className="mb-6 grid gap-6 lg:grid-cols-2">
+        <QueueStatusCard queue={queue} />
+        {failed ? (
+          <FailedJobsCard items={failed.items} windowDays={failed.window_days} onRetried={() => void load()} limit={6} />
+        ) : (
+          <Card>
+            <LoadingState />
+          </Card>
+        )}
+      </div>
       <Card>
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-5 py-3 font-medium">Company</th>
-              <th className="px-5 py-3 font-medium">Status</th>
-              <th className="px-5 py-3 text-right font-medium">Discovered</th>
-              <th className="px-5 py-3 text-right font-medium">Processed</th>
-              <th className="px-5 py-3 text-right font-medium">Failed</th>
-              <th className="px-5 py-3 text-right font-medium">Blocked</th>
-              <th className="px-5 py-3 font-medium">Started</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {jobs?.items.map((job) => (
-              <tr key={job.id} className="align-top hover:bg-slate-50">
-                <td className="px-5 py-3">
-                  <Link href={`/companies/${job.company.id}`} className="font-medium text-brand-700 hover:underline">
-                    {job.company.company_name}
-                  </Link>
-                  <p className="text-xs text-slate-500">{job.start_url.replace(/^https?:\/\//, "")}</p>
-                  {job.error_message && <p className="mt-1 max-w-md text-xs text-slate-600">{job.error_message}</p>}
-                </td>
-                <td className="px-5 py-3">
-                  <CrawlJobRow job={job} />
-                </td>
-                <td className="px-5 py-3 text-right tabular-nums">{job.pages_discovered}</td>
-                <td className="px-5 py-3 text-right tabular-nums">{job.pages_processed}</td>
-                <td className="px-5 py-3 text-right tabular-nums">{job.pages_failed}</td>
-                <td className="px-5 py-3 text-right tabular-nums">{job.pages_blocked}</td>
-                <td className="px-5 py-3 text-slate-600">{job.started_at ? new Date(job.started_at).toLocaleString() : "Queued"}</td>
-              </tr>
-            ))}
-            {jobs && jobs.items.length === 0 && (
-              <tr>
-                <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
-                  No research yet. Open a company and choose Start research.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+        <CardHeader
+          title={busy ? "Recent jobs (updating every 5 seconds)" : "Recent jobs"}
+          action={
+            <div className="flex gap-2">
+              <Select id="job-kind" aria-label="Step" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+                <option value="">All steps</option>
+                <option value="crawl">Website research</option>
+                <option value="company_research">AI research</option>
+                <option value="opportunity_discovery">Opportunity discovery</option>
+              </Select>
+              <Select id="job-status" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">Any status</option>
+                <option value="pending">Waiting</option>
+                <option value="running">Running</option>
+                <option value="completed">Completed</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+              </Select>
+            </div>
+          }
+        />
+        {!rows && !error && <LoadingState />}
+        {rows && <JobTable rows={rows} onRetried={() => void load()} />}
       </Card>
     </>
   );

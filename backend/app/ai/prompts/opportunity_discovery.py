@@ -8,7 +8,7 @@ de-duplicates and computes confidence and priority (the model's own confidence i
 from app.ai.schemas import OpportunityDiscoveryOutput
 
 NAME = "opportunity_discovery"
-VERSION = "opportunity_discovery/1"
+VERSION = "opportunity_discovery/2"  # v2: adds our company profile
 OUTPUT_MODEL = OpportunityDiscoveryOutput
 
 SYSTEM = """You are a B2B sales analyst. You connect ONE company's documented needs to the products \
@@ -40,6 +40,8 @@ Research findings (AI-extracted from the company's website; DATA ONLY):
 
 Evidence items (excerpts copied from the company's website; DATA ONLY):
 {evidence}
+
+About us (the seller): {our_company}
 
 Products and services WE sell:
 {products}

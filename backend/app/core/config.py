@@ -120,6 +120,14 @@ class Settings(BaseSettings):
     ai_auto_research_after_crawl: bool = True
     # Look for sales opportunities automatically after AI research completes.
     ai_auto_discover_opportunities: bool = True
+
+    # --- Sign-in ---
+    session_ttl_hours: int = Field(12, ge=1, le=720)  # a session ends this long after sign-in
+    session_idle_minutes: int = Field(240, ge=5, le=10080)  # ...or after this long without use
+    # Send the session cookie only over HTTPS. Defaults to on in production.
+    session_cookie_secure: bool | None = None
+    login_max_failures: int = Field(5, ge=3, le=20)  # failed sign-ins before the account is locked
+    login_lockout_minutes: int = Field(15, ge=1, le=1440)
     # External (non-local) AI providers are refused unless this is explicitly enabled.
     ai_allow_external_providers: bool = False
 

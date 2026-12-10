@@ -126,7 +126,8 @@ export default function ImportsPage() {
 
       <Card>
         <CardHeader title="Import history" />
-        <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-5 py-3 font-medium">File</th>
@@ -170,12 +171,20 @@ export default function ImportsPage() {
             {history && history.items.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
-                  No imports yet.
+                  No imports yet. Upload a CSV or Excel file above to add companies in bulk.
+                </td>
+              </tr>
+            )}
+            {!history && !error && (
+              <tr>
+                <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
+                  Loading imports…
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+        </div>
       </Card>
     </>
   );

@@ -26,7 +26,9 @@ Phase 4 adds `CrawlPage` for per-page crawl results.
 
 | Entity | Table | Purpose | Notable rules |
 |--------|-------|---------|---------------|
-| User | `users` | A person using the platform; role `admin` / `manager` / `sales` | Email unique. Credentials come with authentication |
+| User | `users` | A person using the platform; role `admin` / `manager` / `sales` | Email unique (lowercase); scrypt `password_hash`; `must_change_password` after an administrator sets one; failed sign-in count and `locked_until` |
+| UserSession | `user_sessions` | A signed-in browser | SHA-256 of the cookie token only; `expires_at`, `last_seen_at` (idle timeout); removed on sign-out, password change and deactivation |
+| OrganizationProfile | `organization_profile` | Our own company (one row) | Name, website, description, value proposition, markets; given to the model during opportunity discovery |
 | Company | `companies` | The company being researched | Active `primary_domain` unique; soft delete via `deleted_at`; `duplicate_status` none / possible_duplicate / reviewed_distinct; `website_discovery_status` required / not_required |
 | CompanyWebsite | `company_websites` | Several websites per company | `website_type` primary/secondary/regional/product/other; `verification_status` unverified/verified/rejected; one row per domain per company |
 | UploadedFile | `uploaded_files` | An uploaded spreadsheet | Stored under a generated path, never the user's file name; SHA-256 kept |

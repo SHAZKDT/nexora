@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { useConfirm } from "@/components/dialog";
 import { Alert, Badge, Button, Card, CardHeader, ProgressBar } from "@/components/ui";
 import {
   ApiError,
@@ -52,6 +53,7 @@ function Count({ label, value, tone }: { label: string; value: number; tone?: st
 
 /** Start research for a company and follow its latest crawl. */
 export function CrawlPanel({ company, onFinished }: { company: Company; onFinished?: () => void }) {
+  const [confirm, dialog] = useConfirm();
   const [job, setJob] = useState<CrawlJobDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -100,6 +102,13 @@ export function CrawlPanel({ company, onFinished }: { company: Company; onFinish
 
   async function cancel() {
     if (!job) return;
+    const ok = await confirm({
+      title: "Stop website research?",
+      body: "Pages already read are kept. You can start it again later.",
+      confirmLabel: "Stop",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await crawlApi.cancel(job.id);
@@ -117,6 +126,7 @@ export function CrawlPanel({ company, onFinished }: { company: Company; onFinish
 
   return (
     <Card>
+      {dialog}
       <CardHeader
         title="Website research"
         action={
@@ -134,15 +144,15 @@ export function CrawlPanel({ company, onFinished }: { company: Company; onFinish
       <div className="space-y-4 px-5 py-4">
         {noWebsite && (
           <Alert tone="amber">
-            This company has no website, so it can&apos;t be researched yet. Add its website above. Websites are never
-            guessed; automatic discovery needs a search provider, which is not configured.
+            This company has no website, so it can&apos;t be researched yet. Add its website above. Websites are never guessed; automatic
+            discovery needs a search provider, which is not configured.
           </Alert>
         )}
         {error && <Alert>{error}</Alert>}
         {!job && !noWebsite && (
           <p className="text-sm text-slate-600">
-            Reads the company&apos;s own website (home, about, products and services, solutions, industries, careers,
-            news, contact), respecting robots.txt. Logins, CAPTCHAs and paywalls are never bypassed.
+            Reads the company&apos;s own website (home, about, products and services, solutions, industries, careers, news, contact),
+            respecting robots.txt. Logins, CAPTCHAs and paywalls are never bypassed.
           </p>
         )}
         {job && (
@@ -156,9 +166,7 @@ export function CrawlPanel({ company, onFinished }: { company: Company; onFinish
               {job.robots_allowed === false && <Badge tone="amber">robots.txt disallows crawling</Badge>}
             </div>
             {active && <ProgressBar percent={job.progress_percent} label="Crawl progress" />}
-            {job.error_message && (
-              <Alert tone={job.status === "failed" ? "red" : "amber"}>{job.error_message}</Alert>
-            )}
+            {job.error_message && <Alert tone={job.status === "failed" ? "red" : "amber"}>{job.error_message}</Alert>}
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Count label="Pages discovered" value={job.pages_discovered} />
               <Count label="Pages processed" value={job.pages_processed} />
@@ -292,8 +300,8 @@ function SourceViewer({ document, onClose }: { document: SourceDocument; onClose
             )}
             <p className="mt-1 text-xs text-slate-500">
               {document.fetched_at && `Fetched ${new Date(document.fetched_at).toLocaleString()} · `}
-              HTTP {document.http_status ?? "?"} · {String(meta.text_chars ?? document.extracted_text?.length ?? 0)} characters ·
-              hash {document.content_hash?.slice(0, 12)}
+              HTTP {document.http_status ?? "?"} · {String(meta.text_chars ?? document.extracted_text?.length ?? 0)} characters · hash{" "}
+              {document.content_hash?.slice(0, 12)}
             </p>
           </div>
           <Button variant="secondary" onClick={onClose}>

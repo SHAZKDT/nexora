@@ -67,17 +67,20 @@ done
 [[ "$USE_DOCKER_OLLAMA" != "y" ]] && pass "ollama container not expected (USE_DOCKER_OLLAMA=$USE_DOCKER_OLLAMA, using host Ollama)"
 
 section "2. Frontend"
-for path in / /dashboard /companies; do
-  code="$(curl -s -o /dev/null -w '%{http_code}' "$FRONTEND$path")"
+for path in / /login /dashboard /companies; do
+  code="$(curl -sL -o /dev/null -w '%{http_code}' "$FRONTEND$path")"
   [[ "$code" == "200" ]] && pass "GET $FRONTEND$path -> 200" || fail "GET $FRONTEND$path -> $code"
 done
+# The API needs a signed-in user: an anonymous request through the proxy must reach the backend and get 401.
 code="$(curl -s -o /dev/null -w '%{http_code}' "$FRONTEND/api/system/status")"
-[[ "$code" == "200" ]] && pass "frontend proxies /api to backend" || fail "frontend /api proxy -> $code"
+[[ "$code" == "401" ]] && pass "frontend proxies /api to backend, which requires sign-in (401)" || fail "frontend /api proxy -> $code (expected 401)"
 
 section "3. Backend health"
 backend GET /health/live >/dev/null && pass "/health/live" || fail "/health/live"
 ready="$(backend GET /health/ready)" && pass "/health/ready: $ready" || fail "/health/ready: $ready"
-status="$(backend GET /api/system/status)"
+# Component status and the worker test run inside the backend container (operator checks, like the
+# CLI), so they need no user account.
+status="$(docker compose exec -T backend python -c "from app.api.routes.system import system_status; print(system_status().model_dump_json())")"
 
 section "4. PostgreSQL"
 [[ "$(echo "$status" | json_get components.database.status)" == "ok" ]] && pass "backend connects to PostgreSQL" || fail "backend -> PostgreSQL"
@@ -88,10 +91,10 @@ section "5. Redis"
 [[ "$(echo "$status" | json_get components.redis.status)" == "ok" ]] && pass "backend connects to Redis" || fail "backend -> Redis"
 
 section "6. Celery"
-task_id="$(backend POST /api/system/worker-ping | json_get task_id)"
+task_id="$(docker compose exec -T backend python -c "from app.workers.tasks.system import ping; print(ping.delay().id)" | tr -d '\r')"
 state=""
 for _ in $(seq 1 20); do
-  state="$(backend GET "/api/system/tasks/$task_id" | json_get state)"
+  state="$(docker compose exec -T backend python -c "import sys; from celery.result import AsyncResult; from app.workers.celery_app import celery_app; print(AsyncResult(sys.argv[1], app=celery_app).state)" "$task_id" | tr -d '\r')"
   [[ "$state" == "SUCCESS" || "$state" == "FAILURE" ]] && break
   sleep 1
 done

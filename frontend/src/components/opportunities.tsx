@@ -265,7 +265,7 @@ export function CompanyOpportunities({ companyId, refreshKey }: { companyId: str
           <p className="text-sm text-slate-500">
             {data.reason}{" "}
             {data.reason.includes("products") && (
-              <Link href="/products" className="text-brand-700 hover:underline">
+              <Link href="/settings/products" className="text-brand-700 hover:underline">
                 Add products
               </Link>
             )}

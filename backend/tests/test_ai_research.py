@@ -208,6 +208,7 @@ def test_all_prompts_render_and_are_versioned() -> None:
                 "qualification",
                 "evidence",
                 "icp_challenges",
+                "our_company",
             )
         }
         system, user = template.render(**fields)

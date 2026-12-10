@@ -133,7 +133,7 @@ export function QualificationCard({ companyId, refreshKey }: { companyId: string
       <div className="space-y-4 px-5 py-4">
         {error === "no_icp" ? (
           <Alert tone="amber">
-            No Ideal Customer Profile is active yet. <Link href="/icp" className="font-medium underline">Configure the ICP</Link> to score companies.
+            No Ideal Customer Profile is active yet. <Link href="/settings/icp" className="font-medium underline">Configure the ICP</Link> to score companies.
           </Alert>
         ) : (
           error && <Alert>{error}</Alert>
