@@ -19,7 +19,7 @@ const SECTIONS: { key: keyof CompanyResearch; label: string; hint?: string }[] =
   { key: "potential_challenges", label: "Potential challenges", hint: "Hypotheses, not facts" },
 ];
 
-const VERIFICATION: Record<string, { tone: "green" | "amber" | "red" | "slate"; label: string; title: string }> = {
+export const VERIFICATION: Record<string, { tone: "green" | "amber" | "red" | "slate"; label: string; title: string }> = {
   verified: { tone: "green", label: "Verified", title: "The excerpt was found in the cited page" },
   partial: { tone: "amber", label: "Partly found", title: "Most of the excerpt's words are in the cited page" },
   not_found: { tone: "red", label: "Not found", title: "The excerpt is not in the cited page: treat the claim as unconfirmed" },
@@ -28,13 +28,13 @@ const VERIFICATION: Record<string, { tone: "green" | "amber" | "red" | "slate"; 
 
 const CONFIDENCE_TONE = { high: "green", medium: "blue", low: "amber", unknown: "slate" } as const;
 
-function seconds(ms: number | null) {
+export function seconds(ms: number | null) {
   if (ms == null) return "—";
   const s = Math.round(ms / 1000);
   return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
 }
 
-function Elapsed({ since }: { since: string }) {
+export function Elapsed({ since }: { since: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);

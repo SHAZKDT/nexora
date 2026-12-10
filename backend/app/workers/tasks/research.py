@@ -27,6 +27,7 @@ def run_research(job_id: str) -> None:
             job = service.run(uuid.UUID(job_id), get_ai_provider())
             if job.status == "completed":
                 _requalify(session, job.company_id)
+                _discover(session, job.company_id)
         except SoftTimeLimitExceeded:
             service.fail(uuid.UUID(job_id), "The AI research took too long and was stopped")
         except Exception:  # noqa: BLE001 - must end in a final state; crawled data is untouched
@@ -47,5 +48,39 @@ def _requalify(session, company_id: uuid.UUID) -> None:  # noqa: ANN001
         logger.exception("qualification after research failed", extra={"company_id": str(company_id)})
 
 
+def _discover(session, company_id: uuid.UUID) -> None:  # noqa: ANN001
+    """New research: look for sales opportunities (queued behind any other model work)."""
+    from app.services.opportunity_service import OpportunityDiscoveryService
+
+    try:
+        job = OpportunityDiscoveryService(session).start_after_research(company_id)
+        if job is not None:
+            job.celery_task_id = queue_discovery(job.id)
+            session.commit()
+    except Exception:  # noqa: BLE001 - research stays completed
+        session.rollback()
+        logger.exception("could not start opportunity discovery", extra={"company_id": str(company_id)})
+
+
+@celery_app.task(name="research.discover_opportunities", soft_time_limit=_LIMIT, time_limit=_LIMIT + 60)
+def run_discovery(job_id: str) -> None:
+    from app.services.opportunity_service import OpportunityDiscoveryService
+
+    with get_sessionmaker()() as session:
+        fail_stale_jobs(session, get_settings())
+        service = OpportunityDiscoveryService(session)
+        try:
+            service.run(uuid.UUID(job_id), get_ai_provider())
+        except SoftTimeLimitExceeded:
+            service.fail(uuid.UUID(job_id), "Opportunity discovery took too long and was stopped")
+        except Exception:  # noqa: BLE001 - must end in a final state
+            logger.exception("opportunity discovery failed", extra={"job_id": job_id})
+            service.fail(uuid.UUID(job_id), "Opportunity discovery stopped unexpectedly")
+
+
 def queue_research(job_id: uuid.UUID) -> str:
     return run_research.delay(str(job_id)).id
+
+
+def queue_discovery(job_id: uuid.UUID) -> str:
+    return run_discovery.delay(str(job_id)).id

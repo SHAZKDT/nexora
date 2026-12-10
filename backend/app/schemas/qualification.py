@@ -38,11 +38,27 @@ class ProductBase(BaseModel):
     keywords: Annotated[list[str], Field(max_length=100)] = []
     problems_solved: Annotated[list[str], Field(max_length=100)] = []
     target_industries: Annotated[list[str], Field(max_length=100)] = []
+    target_company_types: Annotated[list[str], Field(max_length=100)] = []
+    business_outcomes: Annotated[list[str], Field(max_length=100)] = []
+    operational_challenges: Annotated[list[str], Field(max_length=100)] = []
+    # When any of these terms is found for a company, the product is not suggested to it.
+    disqualifying_conditions: Annotated[list[str], Field(max_length=100)] = []
     is_active: bool = True
 
-    @field_validator("keywords", "problems_solved", "target_industries", mode="before")
+    @field_validator(
+        "keywords",
+        "problems_solved",
+        "target_industries",
+        "target_company_types",
+        "business_outcomes",
+        "operational_challenges",
+        "disqualifying_conditions",
+        mode="before",
+    )
     @classmethod
     def _terms(cls, value: object) -> object:
+        if value is None:  # products saved before a field existed
+            return []
         if isinstance(value, str):
             value = value.split(",")
         if isinstance(value, list):

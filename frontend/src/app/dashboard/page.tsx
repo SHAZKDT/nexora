@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import Link from "next/link";
 
-import { Alert, Badge, Button, Card, CardHeader, PageHeader, StatusBadge } from "@/components/ui";
+import { Alert, Button, Card, CardHeader, PageHeader, StatusBadge } from "@/components/ui";
 import { api, crawlApi, importsApi, request, type SystemStatus, type TaskState } from "@/lib/api";
 import { STATUS_REFRESH_MS } from "@/lib/config";
 
@@ -16,8 +16,6 @@ const COMPONENT_LABELS: Record<string, string> = {
   ai: "Local AI model",
 };
 
-// Shown as "Planned" until those features exist; no numbers are invented.
-const UPCOMING = ["Open opportunities"];
 
 export default function DashboardPage() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -26,19 +24,21 @@ export default function DashboardPage() {
   const [crawlCount, setCrawlCount] = useState<number | null>(null);
   const [researchCount, setResearchCount] = useState<number | null>(null);
   const [strongFits, setStrongFits] = useState<number | null>(null);
+  const [toReview, setToReview] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ping, setPing] = useState<TaskState | null>(null);
   const [pinging, setPinging] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [system, companies, imports, crawls, research, qualifications] = await Promise.all([
+      const [system, companies, imports, crawls, research, qualifications, opportunities] = await Promise.all([
         api.systemStatus(),
         api.listCompanies({ limit: 1 }),
         importsApi.list({ limit: 1 }),
         crawlApi.list({ limit: 1 }),
         request<{ total: number }>("/research-jobs?status=completed&limit=1"),
         request<{ status_counts: Record<string, number> }>("/qualifications?limit=1"),
+        request<{ status_counts: Record<string, number> }>("/opportunities?limit=1"),
       ]);
       setStatus(system);
       setCompanyCount(companies.total);
@@ -46,6 +46,7 @@ export default function DashboardPage() {
       setCrawlCount(crawls.total);
       setResearchCount(research.total);
       setStrongFits(qualifications.status_counts.strong_fit ?? 0);
+      setToReview(opportunities.status_counts.pending_review ?? 0);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach the backend");
@@ -122,14 +123,13 @@ export default function DashboardPage() {
             View qualification
           </Link>
         </Card>
-        {UPCOMING.map((label) => (
-          <Card key={label} className="px-5 py-4">
-            <p className="text-xs font-medium text-slate-500">{label}</p>
-            <div className="mt-2">
-              <Badge>Planned</Badge>
-            </div>
-          </Card>
-        ))}
+        <Card className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Opportunities to review</p>
+          <p className="mt-1 text-2xl font-semibold text-slate-900">{toReview ?? "–"}</p>
+          <Link href="/opportunities" className="mt-1 inline-block text-xs text-brand-700 hover:underline">
+            Review opportunities
+          </Link>
+        </Card>
       </div>
 
       <Card>

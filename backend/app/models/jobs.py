@@ -32,7 +32,9 @@ class ResearchJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
-    # "manual" (requested by a person) or "after_crawl" (started when a crawl finished).
+    # "company_research" (website -> findings) or "opportunity_discovery" (findings -> opportunities).
+    kind: Mapped[str] = mapped_column(String(30), default="company_research", nullable=False, index=True)
+    # "manual", "after_crawl" or "after_research".
     trigger: Mapped[str] = mapped_column(String(20), default="manual", nullable=False)
     crawl_job_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("crawl_jobs.id", ondelete="SET NULL", use_alter=True), index=True

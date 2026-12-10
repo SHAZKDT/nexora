@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { CrawlPanel, SourcesPanel } from "@/components/crawl";
+import { CompanyOpportunities } from "@/components/opportunities";
 import { QualificationCard } from "@/components/qualification";
 import { ResearchFindings } from "@/components/research";
 import { Alert, Badge, Button, Card, CardHeader, PageHeader } from "@/components/ui";
@@ -196,6 +197,7 @@ export default function CompanyDetailPage() {
 
           <div className="mt-6 space-y-6">
             <QualificationCard companyId={company.id} refreshKey={sourcesVersion} />
+            <CompanyOpportunities companyId={company.id} refreshKey={sourcesVersion} />
             <ResearchFindings companyId={company.id} refreshKey={sourcesVersion} />
           </div>
         </>

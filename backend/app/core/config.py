@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     ai_max_chars_per_source: int = Field(3_000, ge=500, le=100_000)
     ai_max_retries: int = Field(2, ge=0, le=5)
     ai_auto_research_after_crawl: bool = True
+    # Look for sales opportunities automatically after AI research completes.
+    ai_auto_discover_opportunities: bool = True
     # External (non-local) AI providers are refused unless this is explicitly enabled.
     ai_allow_external_providers: bool = False
 

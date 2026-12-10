@@ -148,6 +148,7 @@ export interface ResearchJob {
   id: string;
   company: { id: string; company_name: string };
   status: "pending" | "running" | "completed" | "failed" | "cancelled";
+  kind: "company_research" | "opportunity_discovery";
   trigger: string;
   model_name: string | null;
   source_count: number | null;
@@ -157,7 +158,21 @@ export interface ResearchJob {
   prompt_tokens: number | null;
   completion_tokens: number | null;
   reused_result: boolean;
-  warnings: { type: string; source_url?: string; excerpt?: string; detail?: string }[] | null;
+  warnings:
+    | {
+        type: string;
+        source_url?: string;
+        excerpt?: string;
+        detail?: string;
+        title?: string;
+        reason?: string;
+        product?: string;
+        field?: string;
+        text?: string;
+        kinds?: string[];
+        count?: number;
+      }[]
+    | null;
   error_message: string | null;
   created_at: string;
   started_at: string | null;
@@ -462,6 +477,10 @@ export interface Product {
   keywords: string[];
   problems_solved: string[];
   target_industries: string[];
+  target_company_types: string[];
+  business_outcomes: string[];
+  operational_challenges: string[];
+  disqualifying_conditions: string[];
   is_active: boolean;
 }
 
@@ -529,4 +548,108 @@ export const qualificationApi = {
   company: (companyId: string) =>
     request<{ current: Qualification | null; history: Qualification[] }>(`/companies/${encodeURIComponent(companyId)}/qualification`),
   qualify: (companyId: string) => request<Qualification>(`/companies/${encodeURIComponent(companyId)}/qualify`, { method: "POST" }),
+};
+
+// ---- opportunities (Phase 7) ------------------------------------------------------------------
+
+export type ReviewStatus = "pending_review" | "accepted" | "rejected" | "needs_more_info";
+export type ProblemBasis = "verified_fact" | "inference" | "hypothesis";
+export type RejectionReason =
+  | "not_relevant"
+  | "wrong_product"
+  | "insufficient_evidence"
+  | "incorrect_facts"
+  | "already_customer"
+  | "bad_timing"
+  | "other";
+export type OpportunitySort = "priority" | "-priority_score" | "-confidence_score" | "-created_at" | "company_name";
+
+export interface OpportunityEvidence {
+  evidence_id: string | null;
+  claim: string;
+  source_url: string;
+  source_document_id: string | null;
+  supporting_excerpt: string;
+  evidence_type: string;
+  verification: string;
+}
+
+export interface Opportunity {
+  id: string;
+  company_id: string;
+  company: { id: string; company_name: string; primary_domain: string | null; country: string | null; industry: string | null };
+  opportunity_title: string;
+  matched_product_or_service: string | null;
+  product_and_service_id: string | null;
+  business_problem: string | null;
+  problem_basis: ProblemBasis;
+  evidence_of_problem: OpportunityEvidence[];
+  proposed_solution: string | null;
+  expected_business_outcome: string | null;
+  supporting_source_urls: string[];
+  confidence: "high" | "medium" | "low" | "unknown";
+  confidence_score: number | null;
+  priority: "high" | "medium" | "low";
+  priority_score: number | null;
+  score_details: Record<string, string | number | null> | null;
+  assumptions: string[];
+  missing_information: string[];
+  suggested_sales_questions: string[];
+  review_status: ReviewStatus;
+  rejection_reason: RejectionReason | null;
+  review_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  edited_by: string | null;
+  edited_at: string | null;
+  ai_original: Record<string, unknown> | null;
+  company_research_id: string | null;
+  discovery_job_id: string | null;
+  created_at: string;
+}
+
+export interface OpportunityTable {
+  items: Opportunity[];
+  total: number;
+  limit: number;
+  offset: number;
+  status_counts: Partial<Record<ReviewStatus, number>>;
+}
+
+export type OpportunityEdit = Partial<
+  Pick<
+    Opportunity,
+    | "opportunity_title"
+    | "business_problem"
+    | "problem_basis"
+    | "proposed_solution"
+    | "expected_business_outcome"
+    | "assumptions"
+    | "missing_information"
+    | "suggested_sales_questions"
+  >
+>;
+
+export const opportunityApi = {
+  table: (query: {
+    review_status?: ReviewStatus;
+    priority?: "high" | "medium" | "low";
+    min_confidence?: number;
+    product_id?: string;
+    search?: string;
+    sort?: OpportunitySort;
+    limit?: number;
+    offset?: number;
+  }) => request<OpportunityTable>(`/opportunities?${qs(query)}`),
+  get: (id: string) => request<Opportunity>(`/opportunities/${encodeURIComponent(id)}`),
+  edit: (id: string, body: OpportunityEdit) =>
+    request<Opportunity>(`/opportunities/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  review: (id: string, body: { status: ReviewStatus; rejection_reason?: RejectionReason; notes?: string }) =>
+    request<Opportunity>(`/opportunities/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(body) }),
+  company: (companyId: string) =>
+    request<{ items: Opportunity[]; latest_job: ResearchJob | null; can_discover: boolean; reason: string | null }>(
+      `/companies/${encodeURIComponent(companyId)}/opportunities`,
+    ),
+  discover: (companyId: string) =>
+    request<ResearchJob>(`/companies/${encodeURIComponent(companyId)}/opportunities/discover`, { method: "POST" }),
 };

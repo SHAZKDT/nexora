@@ -54,4 +54,9 @@ class ProductAndService(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     problems_solved: Mapped[list | None] = mapped_column(JSONType)
     # Deterministic keyword matching runs before any AI is involved.
     keywords: Mapped[list | None] = mapped_column(JSONType)
+    target_company_types: Mapped[list | None] = mapped_column(JSONType)  # e.g. "manufacturer", "3PL"
+    business_outcomes: Mapped[list | None] = mapped_column(JSONType)  # what customers gain
+    operational_challenges: Mapped[list | None] = mapped_column(JSONType)  # challenges it addresses
+    # When any of these is found for a company, this product is not suggested to it.
+    disqualifying_conditions: Mapped[list | None] = mapped_column(JSONType)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

@@ -150,3 +150,65 @@ def ollama_schema(model: type[BaseModel]) -> dict:
 
     require_all(schema)
     return schema
+
+
+# ---- opportunity discovery ---------------------------------------------------------------------
+
+_BASIS = {
+    "verified_fact": "verified_fact",
+    "fact": "verified_fact",
+    "direct_fact": "verified_fact",
+    "verified": "verified_fact",
+    "inference": "inference",
+    "inferred": "inference",
+    "hypothesis": "hypothesis",
+    "assumption": "hypothesis",
+}
+
+Sentence = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class OpportunityHypothesis(BaseModel):
+    """One possible sales opportunity, tied to one of our products and to cited evidence."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=150)]
+    product_id: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)] = Field(
+        description="Id of the matched product, e.g. P1"
+    )
+    business_problem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=700)]
+    problem_basis: Literal["verified_fact", "inference", "hypothesis"]
+    evidence_ids: Annotated[list[Annotated[str, StringConstraints(max_length=10)]], Field(max_length=6)] = Field(
+        description="Ids of the evidence items supporting the problem, e.g. E2"
+    )
+    proposed_solution: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=700)]
+    expected_business_outcome: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+    confidence: float = Field(ge=0, le=1)
+    assumptions: Annotated[list[Sentence], Field(default_factory=list, max_length=5)]
+    missing_information: Annotated[list[Sentence], Field(default_factory=list, max_length=5)]
+    suggested_sales_questions: Annotated[list[Sentence], Field(default_factory=list, max_length=6)]
+
+    @field_validator("problem_basis", mode="before")
+    @classmethod
+    def _basis(cls, value: object) -> object:
+        return _BASIS.get(str(value).strip().lower().replace(" ", "_"), value)
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _conf(cls, value: object) -> object:
+        return _confidence(value)
+
+    @field_validator("assumptions", "missing_information", "suggested_sales_questions", "evidence_ids", mode="before")
+    @classmethod
+    def _lists(cls, value: object) -> object:
+        return _clean_list(value)
+
+
+class OpportunityDiscoveryOutput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    opportunities: Annotated[list[OpportunityHypothesis], Field(default_factory=list, max_length=5)]
+    no_fit_reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = Field(
+        default="", description="When there are no opportunities, why our offering does not fit"
+    )

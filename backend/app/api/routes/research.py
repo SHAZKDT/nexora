@@ -1,6 +1,6 @@
 import logging
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -58,12 +58,14 @@ def list_research_jobs(
     db: DbSession,
     company_id: uuid.UUID | None = None,
     status_filter: Annotated[JobStatus | None, Query(alias="status")] = None,
+    kind: Annotated[Literal["company_research", "opportunity_discovery"] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ResearchJobPage:
-    """AI research runs, newest first, with model, duration, token usage and status."""
+    """AI runs (company research and opportunity discovery), newest first, with model, duration,
+    token usage and status."""
     items, total = ResearchJobService(db).search(
-        company_id=company_id, status=status_filter, limit=limit, offset=offset
+        company_id=company_id, status=status_filter, limit=limit, offset=offset, kind=kind
     )
     return ResearchJobPage(
         items=[ResearchJobRead.model_validate(j) for j in items], total=total, limit=limit, offset=offset

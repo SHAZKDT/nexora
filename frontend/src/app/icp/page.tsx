@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+
+import { TermsField, split } from "@/components/terms";
 
 import { Alert, Badge, Button, Card, CardHeader, Input, PageHeader, Select } from "@/components/ui";
 import {
@@ -9,8 +12,6 @@ import {
   type DisqualificationRule,
   type ICPCriteria,
   type ICPVersion,
-  type Product,
-  type ProductInput,
   type ScoreCategory,
 } from "@/lib/api";
 
@@ -57,26 +58,7 @@ const REGIONS = "Europe, EU, DACH, Nordics, Benelux, UK and Ireland, Iberia, Bal
 
 type ListKey = Exclude<keyof ICPCriteria, "disqualification_rules" | "weights" | "thresholds">;
 
-const split = (text: string) => text.split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
 
-function TermsField({ label, hint, value, onChange }: { label: string; hint?: string; value: string[]; onChange: (v: string[]) => void }) {
-  const [text, setText] = useState(value.join(", "));
-  useEffect(() => setText(value.join(", ")), [value]);
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
-      <textarea
-        rows={2}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => onChange(split(text))}
-        className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
-        placeholder="Comma-separated"
-      />
-      {hint && <span className="mt-1 block text-xs text-slate-400">{hint}</span>}
-    </label>
-  );
-}
 
 export default function ICPPage() {
   const [versions, setVersions] = useState<ICPVersion[]>([]);
@@ -276,7 +258,10 @@ export default function ICPPage() {
           </div>
         </Card>
 
-        <ProductsCard />
+        <Card className="px-5 py-4 text-sm text-slate-600">
+          Product relevance uses <Link href="/products" className="font-medium text-brand-700 hover:underline">our products and services</Link>.
+          Changing them re-scores every company.
+        </Card>
 
         <Card>
           <CardHeader title="Version history" />
@@ -299,70 +284,3 @@ export default function ICPPage() {
   );
 }
 
-const BLANK_PRODUCT: ProductInput = { name: "", category: null, description: null, keywords: [], problems_solved: [], target_industries: [], is_active: true };
-
-function ProductsCard() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [draft, setDraft] = useState<ProductInput>(BLANK_PRODUCT);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => setProducts(await qualificationApi.products()), []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function save() {
-    setError(null);
-    try {
-      if (editing) await qualificationApi.updateProduct(editing, draft);
-      else await qualificationApi.createProduct(draft);
-      setDraft(BLANK_PRODUCT);
-      setEditing(null);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the product");
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader title="Our products and services" />
-      <div className="space-y-4 px-5 py-4">
-        <p className="text-xs text-slate-500">
-          Product relevance is scored by finding these keywords, problems and industries in each company&apos;s research. Changes re-score
-          every company.
-        </p>
-        {error && <Alert>{error}</Alert>}
-        <ul className="divide-y divide-slate-100 rounded-md border border-slate-100">
-          {products.map((p) => (
-            <li key={p.id} className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
-              <div>
-                <span className="font-medium text-slate-800">{p.name}</span> {!p.is_active && <Badge>Inactive</Badge>}
-                <p className="text-xs text-slate-500">
-                  Keywords: {p.keywords.join(", ") || "—"} · Problems: {p.problems_solved.join(", ") || "—"} · Industries:{" "}
-                  {p.target_industries.join(", ") || "—"}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={() => { setEditing(p.id); setDraft({ ...p }); }}>Edit</Button>
-                <Button variant="danger" onClick={() => void qualificationApi.deleteProduct(p.id).then(load)}>Delete</Button>
-              </div>
-            </li>
-          ))}
-          {products.length === 0 && <li className="px-4 py-3 text-sm text-slate-400">No products yet.</li>}
-        </ul>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input id="p-name" label="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-          <TermsField label="Keywords" value={draft.keywords} onChange={(v) => setDraft({ ...draft, keywords: v })} />
-          <TermsField label="Problems solved" value={draft.problems_solved} onChange={(v) => setDraft({ ...draft, problems_solved: v })} />
-          <TermsField label="Target industries" value={draft.target_industries} onChange={(v) => setDraft({ ...draft, target_industries: v })} />
-        </div>
-        <div className="flex gap-2">
-          <Button disabled={!draft.name.trim()} onClick={() => void save()}>{editing ? "Save product" : "Add product"}</Button>
-          {editing && <Button variant="secondary" onClick={() => { setEditing(null); setDraft(BLANK_PRODUCT); }}>Cancel</Button>}
-        </div>
-      </div>
-    </Card>
-  );
-}

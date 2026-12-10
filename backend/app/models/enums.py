@@ -137,6 +137,24 @@ class Priority(enum.StrEnum):
     LOW = "low"
 
 
+class ProblemBasis(enum.StrEnum):
+    """How well the business problem behind an opportunity is supported."""
+
+    VERIFIED_FACT = "verified_fact"  # a verified excerpt states it directly
+    INFERENCE = "inference"  # reasoned from cited evidence
+    HYPOTHESIS = "hypothesis"  # plausible, needs confirming with the company
+
+
+class RejectionReason(enum.StrEnum):
+    NOT_RELEVANT = "not_relevant"
+    WRONG_PRODUCT = "wrong_product"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    INCORRECT_FACTS = "incorrect_facts"
+    ALREADY_CUSTOMER = "already_customer"
+    BAD_TIMING = "bad_timing"
+    OTHER = "other"
+
+
 class ReviewStatus(enum.StrEnum):
     """AI-generated opportunities are hypotheses until a salesperson reviews them."""
 

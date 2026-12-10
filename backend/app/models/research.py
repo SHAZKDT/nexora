@@ -18,7 +18,9 @@ from app.models.enums import (
     ConfidenceLevel,
     CrawlStatus,
     Priority,
+    ProblemBasis,
     QualificationStatus,
+    RejectionReason,
     ReviewStatus,
     SourceType,
 )
@@ -167,16 +169,45 @@ class Opportunity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     product_and_service_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("products_and_services.id", ondelete="SET NULL"), index=True
     )
+    discovery_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("research_jobs.id", ondelete="SET NULL"), index=True
+    )
+    # Snapshot of the matched product's name (the catalogue entry may change or be removed later).
+    product_name: Mapped[str | None] = mapped_column(String(255))
     opportunity_title: Mapped[str] = mapped_column(String(255), nullable=False)
     opportunity_description: Mapped[str | None] = mapped_column(Text)
     opportunity_category: Mapped[str | None] = mapped_column(String(100))
     business_problem: Mapped[str | None] = mapped_column(Text)
-    suggested_solution: Mapped[str | None] = mapped_column(Text)
+    problem_basis: Mapped[ProblemBasis] = mapped_column(
+        str_enum(ProblemBasis, "problem_basis"), default=ProblemBasis.HYPOTHESIS, nullable=False
+    )
+    # The evidence of the problem: [{"claim", "source_url", "source_document_id", "supporting_excerpt",
+    # "evidence_type", "verification"}], copied from the research evidence the model cited.
     evidence: Mapped[list | None] = mapped_column(JSONType)
+    supporting_source_urls: Mapped[list | None] = mapped_column(JSONType)
+    proposed_solution: Mapped[str | None] = mapped_column(Text)
+    expected_business_outcome: Mapped[str | None] = mapped_column(Text)
+    assumptions: Mapped[list | None] = mapped_column(JSONType)
+    missing_information: Mapped[list | None] = mapped_column(JSONType)
+    suggested_sales_questions: Mapped[list | None] = mapped_column(JSONType)
     confidence: Mapped[ConfidenceLevel] = mapped_column(
         str_enum(ConfidenceLevel, "confidence_level"), default=ConfidenceLevel.UNKNOWN, nullable=False
     )
+    confidence_score: Mapped[float | None] = mapped_column(Float)  # 0-1, computed in Python
     priority: Mapped[Priority] = mapped_column(str_enum(Priority, "priority"), default=Priority.MEDIUM, nullable=False)
+    priority_score: Mapped[float | None] = mapped_column(Float)  # 0-100, computed in Python
+    # Which inputs produced the scores, for transparency.
+    score_details: Mapped[dict | None] = mapped_column(JSONType)
+    # Normalized product + problem, used to avoid suggesting the same opportunity twice.
+    dedup_key: Mapped[str | None] = mapped_column(String(255), index=True)
+    # False when a later discovery run replaced this (unreviewed) hypothesis.
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    # The model's original wording, kept when a salesperson edits the opportunity.
+    ai_original: Mapped[dict | None] = mapped_column(JSONType)
+    edited_by: Mapped[str | None] = mapped_column(String(255))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejection_reason: Mapped[RejectionReason | None] = mapped_column(str_enum(RejectionReason, "rejection_reason"))
+    reviewed_by: Mapped[str | None] = mapped_column(String(255))
     review_status: Mapped[ReviewStatus] = mapped_column(
         str_enum(ReviewStatus, "review_status"), default=ReviewStatus.PENDING_REVIEW, nullable=False
     )
@@ -192,4 +223,12 @@ class Opportunity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_opportunities_review_status", "review_status"),
         Index("ix_opportunities_priority", "priority"),
         Index("ix_opportunities_opportunity_category", "opportunity_category"),
+        Index("ix_opportunities_active_priority", "is_active", "priority_score"),
+        CheckConstraint(
+            "confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)",
+            name="confidence_score_range",
+        ),
+        CheckConstraint(
+            "priority_score IS NULL OR (priority_score >= 0 AND priority_score <= 100)", name="priority_score_range"
+        ),
     )

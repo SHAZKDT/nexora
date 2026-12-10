@@ -72,9 +72,17 @@ class ResearchJobService:
         return job
 
     def search(
-        self, *, company_id: uuid.UUID | None, status: JobStatus | None, limit: int, offset: int
+        self,
+        *,
+        company_id: uuid.UUID | None,
+        status: JobStatus | None,
+        limit: int,
+        offset: int,
+        kind: str | None = None,
     ) -> tuple[list[ResearchJob], int]:
         stmt = select(ResearchJob)
+        if kind:
+            stmt = stmt.where(ResearchJob.kind == kind)
         if company_id:
             stmt = stmt.where(ResearchJob.company_id == company_id)
         if status:
@@ -95,7 +103,11 @@ class ResearchJobService:
     ) -> ResearchJob:
         company = CompanyService(self.session).get(company_id)
         active = self.session.scalars(
-            select(ResearchJob).where(ResearchJob.company_id == company.id, ResearchJob.status.in_(ACTIVE))
+            select(ResearchJob).where(
+                ResearchJob.company_id == company.id,
+                ResearchJob.kind == "company_research",
+                ResearchJob.status.in_(ACTIVE),
+            )
         ).first()
         if active:
             raise ConflictError(

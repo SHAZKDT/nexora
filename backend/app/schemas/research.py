@@ -83,6 +83,7 @@ class ResearchJobRead(BaseModel):
     id: uuid.UUID
     company: ResearchCompanyRef
     status: JobStatus
+    kind: str
     trigger: str
     crawl_job_id: uuid.UUID | None
     ai_provider: str | None

@@ -15,7 +15,8 @@ The platform is built **phase by phase**; each phase is completed and tested bef
 | 4 | **Website discovery and crawling** — search connector interface, guarded headless-browser crawler, crawl jobs, source documents | ✅ Done ([verification](docs/phase-4-verification.md)) |
 | 5 | **Local AI company research** — Ollama via a provider abstraction, structured and validated research, verified evidence, research jobs | ✅ Done ([verification](docs/phase-5-verification.md)) |
 | 6 | **ICP configuration and lead qualification** — versioned ICP, product catalogue, deterministic 8-category scoring, explanations, recalculation | ✅ Done ([verification](docs/phase-6-verification.md)) |
-| Next | Opportunities, dashboard, authentication | Planned |
+| 7 | **Sales opportunity discovery** — product catalogue, evidence-cited AI hypotheses, Python checks/scoring/dedup, review workflow | ✅ Done ([verification](docs/phase-7-verification.md)) |
+| Next | Dashboard and reporting, authentication | Planned |
 
 ## Repository layout
 
@@ -124,6 +125,7 @@ All settings come from environment variables; [.env.example](.env.example) lists
 | `AI_MAX_INPUT_CHARS` / `AI_MAX_CHARS_PER_SOURCE` | `12000` / `3000` | Website text sent to the model per research run, and per page |
 | `AI_MAX_RETRIES` | `2` | Retries when the model's reply is not valid JSON for the schema |
 | `AI_AUTO_RESEARCH_AFTER_CRAWL` | `true` | Start AI research when a crawl stores pages |
+| `AI_AUTO_DISCOVER_OPPORTUNITIES` | `true` | Look for sales opportunities when AI research completes |
 | `AI_CONCURRENCY` | `1` | Research worker processes (parallel model calls) |
 | `AI_TEMPERATURE` | `0.1` | Low for consistent extraction |
 | `AI_ENABLE_THINKING` | `false` | Qwen reasoning mode; keep off for extraction (see model notes) |
@@ -167,16 +169,21 @@ Interactive docs: http://localhost:8000/docs (development).
 | DELETE | `/api/companies/{id}` | Soft delete (204) |
 | POST | `/api/companies/{id}/research` | Analyse the stored website pages with the local AI model, in the background (202; 409 if no pages or already running) |
 | GET | `/api/companies/{id}/research` | AI research results, newest first, with evidence and verification |
-| GET | `/api/research-jobs` | AI research runs (`company_id`, `status`), with model, duration, tokens, warnings |
+| GET | `/api/research-jobs` | AI runs (`company_id`, `status`, `kind`: `company_research` or `opportunity_discovery`), with model, duration, tokens, warnings |
 | GET | `/api/research-jobs/{id}` | One research run |
 | GET / POST | `/api/icp` | ICP versions / save the ICP as a new version (`activate` re-scores every company) |
 | GET | `/api/icp/active`, `/api/icp/{id}` | The active version / one version |
 | POST | `/api/icp/{id}/activate` | Activate a version (e.g. roll back) and re-score every company |
-| GET / POST / PATCH / DELETE | `/api/products`, `/api/products/{id}` | Our products and services (used for product relevance) |
+| GET / POST / PATCH / DELETE | `/api/products`, `/api/products/{id}` | Our products and services (ICP product relevance and opportunity discovery) |
 | GET | `/api/qualifications` | Current qualification per company under the active ICP: `status`, `min_score`, `max_score`, `search`, `sort`, paging, status counts |
 | POST | `/api/qualifications/recalculate` | Re-score every company in the background |
 | GET | `/api/companies/{id}/qualification` | Current qualification with breakdown and explanation, and history |
 | POST | `/api/companies/{id}/qualify` | Score the company now |
+| POST | `/api/companies/{id}/opportunities/discover` | Look for opportunities in the latest AI research, in the background (202; 409 without research or products, when disqualified, or when already running) |
+| GET | `/api/companies/{id}/opportunities` | The company's opportunities and its latest discovery run |
+| GET | `/api/opportunities` | Opportunities: `review_status`, `priority`, `min_confidence`, `product_id`, `company_id`, `search`, `sort`, paging, counts per review status |
+| GET / PATCH | `/api/opportunities/{id}` | One opportunity / edit its text (the AI's original wording is kept) |
+| POST | `/api/opportunities/{id}/review` | `accepted`, `rejected` (with `rejection_reason`), `needs_more_info` or back to `pending_review`, with notes |
 | POST | `/api/imports` | Upload a `.csv`, `.xlsx` or `.xls` (multipart field `file`); returns columns, suggested mapping and preview rows |
 | POST | `/api/imports/{id}/confirm` | Confirm `{"column_mapping": {"company_name": "<column>", ...}}` and start the background import (202) |
 | GET | `/api/imports` | Import history, newest first (`status`, `limit`, `offset`) |
@@ -341,6 +348,38 @@ earlier: turning each website into research findings with verified evidence. Eig
   after imports, and when a company's details change.
 
 Until sign-in exists (a later phase) anyone using the app can change the ICP; changes are audited.
+
+### Sales opportunity discovery
+
+Opportunities connect a company's documented needs to **what we actually sell** (*Products* page: name,
+description, problems solved, business outcomes, operational challenges, keywords, target industries and
+company types, and disqualifying conditions). The local model does the reading; Python does everything else.
+
+1. **Python prepares the input.** Only research evidence whose excerpt was found (or mostly found) in the
+   cited page is offered, numbered `E1…`. Products whose disqualifying conditions appear in the company's
+   data are left out; the rest are numbered `P1…` and ranked by keyword match. Companies disqualified by the
+   ICP are skipped. Research text is neutralized again against prompt injection.
+2. **The local model proposes** at most three hypotheses (one call per company, prompt
+   `opportunity_discovery/1`): title, product id, business problem and whether it is a verified fact, an
+   inference or a hypothesis, cited evidence ids, proposed solution, expected outcome, assumptions, missing
+   information and sales discovery questions. "No fit" is a valid answer.
+3. **Python checks and scores.** A hypothesis is dropped if it names a product we do not sell or cites no valid
+   evidence. "Verified fact" requires a verified, directly stated excerpt; otherwise it is lowered. Sentences
+   claiming budgets, buying intent, purchase timelines, decision-makers or a relationship with us are removed
+   (questions may still ask about them), as are words of certainty. Near-identical problems for the same
+   product are merged, and ideas already accepted, rejected or marked as needing information are not suggested
+   again. Confidence (evidence strength, problem basis, product match, model confidence) and priority
+   (confidence and ICP fit; an unknown ICP fit is neutral) are fixed formulas shown on each opportunity.
+   Confidence can only be *high* when the website states the problem: an inference is capped at *medium*,
+   a hypothesis at *low*. Changing the basis while editing re-scores the opportunity.
+4. **Salespeople review** on the *Opportunities* page and the opportunity page: evidence viewer with each
+   excerpt, its page and its check; confidence and priority indicators; accept, needs more info, or reject
+   with a reason; edit the text (the AI's original is kept). A new run replaces only unreviewed, unedited
+   suggestions. Every action is audited.
+
+Discovery runs after AI research (on the research queue, one model call at a time) or from *Find
+opportunities* on the company page; identical input reuses the earlier result. Changing products does not
+re-run the model automatically, since each run takes minutes on a CPU.
 
 **Website discovery.** Companies without a website are marked `website_discovery_required` and cannot be
 crawled. There is a search connector interface (`backend/app/connectors/search`) but **no search provider is

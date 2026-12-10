@@ -43,7 +43,7 @@ export default function LandingPage() {
           <Card key={step.title} className="px-5 py-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-400">Step {i + 1}</span>
-              <Badge tone={i <= 3 ? "green" : "slate"}>{i <= 3 ? "Available" : "Planned"}</Badge>
+              <Badge tone="green">Available</Badge>
             </div>
             <h3 className="mt-2 font-medium text-slate-900">{step.title}</h3>
             <p className="mt-1 text-sm text-slate-600">{step.body}</p>
@@ -51,7 +51,7 @@ export default function LandingPage() {
         ))}
       </div>
       <p className="mt-6 text-sm text-slate-500">
-        Available now: platform health on the dashboard, and managing companies, importing them from Excel or CSV files, researching their websites, and AI analysis with a model running on your own hardware.
+        Available now: platform health on the dashboard, and managing companies, importing them from Excel or CSV files, researching their websites, AI analysis with a model running on your own hardware, ICP qualification, and evidence-backed sales opportunities to review.
       </p>
     </div>
   );
