@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Alert, Badge, Button, Card, CardHeader, PageHeader, StatusBadge } from "@/components/ui";
-import { api, crawlApi, importsApi, type SystemStatus, type TaskState } from "@/lib/api";
+import { api, crawlApi, importsApi, request, type SystemStatus, type TaskState } from "@/lib/api";
 import { STATUS_REFRESH_MS } from "@/lib/config";
 
 const COMPONENT_LABELS: Record<string, string> = {
@@ -17,29 +17,32 @@ const COMPONENT_LABELS: Record<string, string> = {
 };
 
 // Shown as "Planned" until those features exist; no numbers are invented.
-const UPCOMING = ["Companies researched", "ICP matches", "Open opportunities"];
+const UPCOMING = ["ICP matches", "Open opportunities"];
 
 export default function DashboardPage() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [companyCount, setCompanyCount] = useState<number | null>(null);
   const [importCount, setImportCount] = useState<number | null>(null);
   const [crawlCount, setCrawlCount] = useState<number | null>(null);
+  const [researchCount, setResearchCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ping, setPing] = useState<TaskState | null>(null);
   const [pinging, setPinging] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [system, companies, imports, crawls] = await Promise.all([
+      const [system, companies, imports, crawls, research] = await Promise.all([
         api.systemStatus(),
         api.listCompanies({ limit: 1 }),
         importsApi.list({ limit: 1 }),
         crawlApi.list({ limit: 1 }),
+        request<{ total: number }>("/research-jobs?status=completed&limit=1"),
       ]);
       setStatus(system);
       setCompanyCount(companies.total);
       setImportCount(imports.total);
       setCrawlCount(crawls.total);
+      setResearchCount(research.total);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach the backend");
@@ -104,6 +107,10 @@ export default function DashboardPage() {
           <Link href="/research" className="mt-1 inline-block text-xs text-brand-700 hover:underline">
             View research
           </Link>
+        </Card>
+        <Card className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">AI research completed</p>
+          <p className="mt-1 text-2xl font-semibold text-slate-900">{researchCount ?? "–"}</p>
         </Card>
         {UPCOMING.map((label) => (
           <Card key={label} className="px-5 py-4">

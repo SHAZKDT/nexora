@@ -24,6 +24,7 @@ class OllamaProvider(AIProvider):
         max_output_tokens: int,
         temperature: float,
         enable_thinking: bool = False,
+        keep_alive: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._model = model
@@ -31,6 +32,7 @@ class OllamaProvider(AIProvider):
         self._max_output_tokens = max_output_tokens
         self._temperature = temperature
         self._enable_thinking = enable_thinking
+        self._keep_alive = keep_alive
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
             timeout=httpx.Timeout(timeout_seconds, connect=5.0),
@@ -55,7 +57,9 @@ class OllamaProvider(AIProvider):
             },
         }
         if opts.json_schema is not None:
-            payload["format"] = opts.json_schema
+            payload["format"] = opts.json_schema  # Ollama constrains the reply to this JSON schema
+        if self._keep_alive:
+            payload["keep_alive"] = self._keep_alive
 
         started = time.perf_counter()
         try:

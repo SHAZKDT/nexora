@@ -1,5 +1,7 @@
+import logging
+
 from celery import Celery
-from celery.signals import setup_logging
+from celery.signals import setup_logging, worker_ready
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -10,7 +12,12 @@ celery_app = Celery(
     "nexora",
     broker=settings.broker_url,
     backend=settings.result_backend,
-    include=["app.workers.tasks.system", "app.workers.tasks.imports", "app.workers.tasks.crawl"],
+    include=[
+        "app.workers.tasks.system",
+        "app.workers.tasks.imports",
+        "app.workers.tasks.crawl",
+        "app.workers.tasks.research",
+    ],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -25,8 +32,21 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     task_track_started=True,
     # Crawls need Chromium and run on their own queue/worker; everything else uses the default queue.
-    task_routes={"crawl.*": {"queue": "crawl"}},
+    task_routes={"crawl.*": {"queue": "crawl"}, "research.*": {"queue": "research"}},
 )
+
+
+@worker_ready.connect
+def _recover_interrupted_jobs(**_: object) -> None:
+    """Jobs left "running" by a crashed or restarted worker are marked failed once stale."""
+    from app.db.session import get_sessionmaker
+    from app.services.job_recovery import fail_stale_jobs
+
+    try:
+        with get_sessionmaker()() as session:
+            fail_stale_jobs(session, settings)
+    except Exception:  # noqa: BLE001 - never stop a worker from starting
+        logging.getLogger(__name__).exception("could not check for interrupted jobs")
 
 
 @setup_logging.connect

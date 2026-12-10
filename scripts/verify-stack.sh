@@ -58,7 +58,7 @@ wait_healthy() {
 }
 
 section "1. Containers"
-expected="backend celery_worker crawl_worker frontend postgres redis"
+expected="backend celery_worker crawl_worker research_worker frontend postgres redis"
 [[ "$USE_DOCKER_OLLAMA" == "y" ]] && expected="$expected ollama"
 for svc in $expected; do
   st="$(docker compose ps --format '{{.Service}}|{{.Status}}' | grep "^${svc}|" | cut -d'|' -f2)"

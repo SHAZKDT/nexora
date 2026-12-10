@@ -102,12 +102,22 @@ class Settings(BaseSettings):
     use_docker_ollama: bool = True
     # Leave empty to derive it from use_docker_ollama (see resolved_ollama_base_url).
     ollama_base_url: str = ""
-    ollama_model: str = "qwen3:8b"
-    ai_request_timeout_seconds: float = 180.0
+    ollama_model: str = "qwen3.5:9b"
+    # Seconds one model call may take. On a CPU-only machine a 9B model reads ~10 tokens/s and
+    # writes ~2 tokens/s, so a research call can take several minutes; raise this accordingly.
+    ai_timeout: float = Field(300, ge=10, le=7200)
+    # How long Ollama keeps the model in memory after a call (avoids reloading between jobs).
+    ai_keep_alive: str = "30m"
     ai_context_tokens: int = Field(8192, ge=512, le=131072)
-    ai_max_output_tokens: int = Field(1024, ge=16, le=32768)
+    ai_max_output_tokens: int = Field(2048, ge=16, le=32768)
     ai_temperature: float = Field(0.1, ge=0.0, le=2.0)
     ai_enable_thinking: bool = False
+    # Company research: website text sent to the model per research run, invalid-reply retries,
+    # and whether research starts automatically after a successful crawl.
+    ai_max_input_chars: int = Field(12_000, ge=1_000, le=400_000)
+    ai_max_chars_per_source: int = Field(3_000, ge=500, le=100_000)
+    ai_max_retries: int = Field(2, ge=0, le=5)
+    ai_auto_research_after_crawl: bool = True
     # External (non-local) AI providers are refused unless this is explicitly enabled.
     ai_allow_external_providers: bool = False
 

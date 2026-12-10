@@ -28,6 +28,16 @@ services:
     volumes:
       - ./backend:/app
 
+  research_worker:
+    image: nexora-backend:dev
+    command: ["watchfiles", "--filter", "python", "celery -A app.workers.celery_app worker -Q research -n research@%h --loglevel=INFO --concurrency=${AI_CONCURRENCY:-1} --prefetch-multiplier=1", "app"]
+    environment:
+      ENVIRONMENT: development
+      LOG_JSON: ${LOG_JSON:-false}
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./backend:/app
+
   crawl_worker:
     image: nexora-crawler:dev
     build:

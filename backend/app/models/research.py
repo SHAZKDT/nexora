@@ -1,10 +1,8 @@
 """Evidence and findings.
 
-Every finding stored here must be traceable to a SourceDocument. JSON list fields hold
-findings in this shape (validated by app.schemas.research.Finding):
-
-    {"value": "Cold-chain logistics", "kind": "fact" | "inference" | "hypothesis" | "unknown",
-     "evidence": [{"source_document_id": "...", "quote": "exact supporting text"}]}
+Findings must be traceable to SourceDocuments: CompanyResearch.evidence_references links each
+claim to the page and the exact excerpt supporting it, and records whether that excerpt was found
+in the page (see app.ai.research_service.verify_evidence).
 """
 
 import uuid
@@ -63,7 +61,7 @@ class SourceDocument(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
 
 
 class CompanyResearch(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
-    """One research result for a company. New runs add rows, so history is kept."""
+    """One AI research result for a company. New runs add rows, so history is kept."""
 
     __tablename__ = "company_research"
 
@@ -73,19 +71,35 @@ class CompanyResearch(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     research_summary: Mapped[str | None] = mapped_column(Text)
     business_model: Mapped[str | None] = mapped_column(Text)
+    # Lists of short statements; each should be backed by an entry in evidence_references.
     products_and_services: Mapped[list | None] = mapped_column(JSONType)
     industries_served: Mapped[list | None] = mapped_column(JSONType)
+    customer_segments: Mapped[list | None] = mapped_column(JSONType)
     locations: Mapped[list | None] = mapped_column(JSONType)
     technologies: Mapped[list | None] = mapped_column(JSONType)
     operational_signals: Mapped[list | None] = mapped_column(JSONType)
     growth_signals: Mapped[list | None] = mapped_column(JSONType)
+    expansion_signals: Mapped[list | None] = mapped_column(JSONType)
+    hiring_signals: Mapped[list | None] = mapped_column(JSONType)
+    digital_transformation_signals: Mapped[list | None] = mapped_column(JSONType)
+    potential_challenges: Mapped[list | None] = mapped_column(JSONType)  # hypotheses
+    unknown_information: Mapped[list | None] = mapped_column(JSONType)
     research_confidence: Mapped[ConfidenceLevel] = mapped_column(
         str_enum(ConfidenceLevel, "confidence_level"), default=ConfidenceLevel.UNKNOWN, nullable=False
     )
-    # Index of all evidence used: [{"source_document_id": "...", "source_url": "...", "quote": "..."}].
+    confidence_score: Mapped[float | None] = mapped_column(Float)  # the model's own 0-1 estimate
+    # [{"claim", "source_url", "source_document_id", "supporting_excerpt", "evidence_type"
+    #   ("direct_fact" | "inference"), "confidence", "verification" ("verified" | "partial" |
+    #   "not_found" | "unknown_source")}]
     evidence_references: Mapped[list | None] = mapped_column(JSONType)
+    source_document_ids: Mapped[list | None] = mapped_column(JSONType)
+    input_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    ai_provider: Mapped[str | None] = mapped_column(String(50))
     model_name: Mapped[str | None] = mapped_column(String(255))
     prompt_version: Mapped[str | None] = mapped_column(String(50))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer)
 
     company: Mapped["Company"] = relationship(back_populates="research")
 

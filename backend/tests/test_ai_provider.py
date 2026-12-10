@@ -6,8 +6,8 @@ import httpx
 import pytest
 
 from app.ai.base import AIProviderError, ChatMessage, GenerationOptions
-from app.ai.factory import ProviderNotAllowedError, build_provider
-from app.ai.ollama import OllamaProvider
+from app.ai.ollama_provider import OllamaProvider
+from app.ai.provider_factory import ProviderNotAllowedError, build_provider
 from app.core.config import Settings
 
 
@@ -85,7 +85,7 @@ def test_factory_builds_ollama_and_refuses_external() -> None:
     class External(OllamaProvider):
         is_local = False
 
-    import app.ai.factory as factory
+    import app.ai.provider_factory as factory
 
     original = factory.OllamaProvider
     factory.OllamaProvider = External  # type: ignore[misc]

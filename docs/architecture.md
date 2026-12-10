@@ -17,6 +17,7 @@ The browser only talks to the Next.js server. Requests under `/api/*` are forwar
 | `frontend` | `frontend/Dockerfile` | Next.js UI (dev server in development, standalone server in production) | `127.0.0.1:${FRONTEND_PORT}` |
 | `backend` | `backend/Dockerfile` | FastAPI; applies Alembic migrations on start | development only: `127.0.0.1:${BACKEND_PORT}` |
 | `celery_worker` | same image as backend | Background jobs on the default queue (imports, checks) | no |
+| `research_worker` | same image as backend | AI research on the `research` queue; `AI_CONCURRENCY` processes (default 1) | no |
 | `crawl_worker` | `backend/Dockerfile` target `crawler` (adds Crawl4AI + Chromium) | Website crawls on the `crawl` queue; `CRAWL_CONCURRENCY` processes | no |
 | `postgres` | `postgres:16-alpine` | Structured data | no |
 | `redis` | `redis:7-alpine` | Celery broker (db 0) and results (db 1); append-only persistence | no |
@@ -29,8 +30,8 @@ The browser only talks to the Next.js server. Requests under `/api/*` are forwar
 
 | Network | Type | Members |
 |---------|------|---------|
-| `data` | `internal: true` (no outbound access, unreachable from outside Docker) | postgres, redis, backend, celery_worker, crawl_worker |
-| `app` | bridge | frontend, backend, celery_worker, crawl_worker, ollama |
+| `data` | `internal: true` (no outbound access, unreachable from outside Docker) | postgres, redis, backend, celery_worker, research_worker, crawl_worker |
+| `app` | bridge | frontend, backend, celery_worker, research_worker, crawl_worker, ollama |
 
 PostgreSQL, Redis and Ollama publish no ports. With `USE_DOCKER_OLLAMA=n`, backend and worker reach the
 host's Ollama through `host.docker.internal` (mapped to the host gateway on Linux).
@@ -73,7 +74,8 @@ models/         15 entities, see data-model.md
 schemas/        Pydantic request/response models
 repositories/   database access
 services/       business logic: company management + duplicate rules, normalization, health checks
-ai/             provider-neutral AIProvider interface, Ollama implementation, factory
+ai/             AIProvider interface (base.py), provider_factory.py, ollama_provider.py, output schemas,
+                prompt_manager.py + versioned prompts/, research_service.py (input, injection guard, evidence)
 workers/        Celery app and tasks (system.ping is the test task)
 ```
 

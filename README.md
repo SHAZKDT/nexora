@@ -13,7 +13,8 @@ The platform is built **phase by phase**; each phase is completed and tested bef
 | 2 | **Database design & company management** — all 15 entities, company CRUD API, duplicate detection, normalization | ✅ Done ([data model](docs/data-model.md), [verification](docs/phase-2-verification.md)) |
 | 3 | **Excel and CSV import** — upload, preview, column mapping, background import, duplicate warnings, error report | ✅ Done ([verification](docs/phase-3-verification.md)) |
 | 4 | **Website discovery and crawling** — search connector interface, guarded headless-browser crawler, crawl jobs, source documents | ✅ Done ([verification](docs/phase-4-verification.md)) |
-| Next | AI research, ICP scoring, opportunities, dashboard, authentication | Planned |
+| 5 | **Local AI company research** — Ollama via a provider abstraction, structured and validated research, verified evidence, research jobs | ✅ Done ([verification](docs/phase-5-verification.md)) |
+| Next | ICP scoring, opportunities, dashboard, authentication | Planned |
 
 ## Repository layout
 
@@ -115,8 +116,14 @@ All settings come from environment variables; [.env.example](.env.example) lists
 | `AI_PROVIDER` | `ollama` | Local inference runtime |
 | `USE_DOCKER_OLLAMA` | `y` | `y`: Ollama in Docker. `n`: Ollama installed on this computer |
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | Ollama address (empty = picked from `USE_DOCKER_OLLAMA`) |
-| `OLLAMA_MODEL` | `qwen3:8b` | Model used for analysis |
-| `AI_CONTEXT_TOKENS` / `AI_MAX_OUTPUT_TOKENS` | `8192` / `1024` | Context window and output cap per call |
+| `OLLAMA_MODEL` | `qwen3.5:9b` | Model used for research (any model pulled into Ollama) |
+| `AI_TIMEOUT` | `300` | Seconds per model call. Raise it without a GPU (see below) |
+| `AI_TEMPERATURE` / `AI_KEEP_ALIVE` | `0.1` / `30m` | Sampling temperature; how long Ollama keeps the model loaded |
+| `AI_CONTEXT_TOKENS` / `AI_MAX_OUTPUT_TOKENS` | `8192` / `2048` | Context window and output cap per call |
+| `AI_MAX_INPUT_CHARS` / `AI_MAX_CHARS_PER_SOURCE` | `12000` / `3000` | Website text sent to the model per research run, and per page |
+| `AI_MAX_RETRIES` | `2` | Retries when the model's reply is not valid JSON for the schema |
+| `AI_AUTO_RESEARCH_AFTER_CRAWL` | `true` | Start AI research when a crawl stores pages |
+| `AI_CONCURRENCY` | `1` | Research worker processes (parallel model calls) |
 | `AI_TEMPERATURE` | `0.1` | Low for consistent extraction |
 | `AI_ENABLE_THINKING` | `false` | Qwen reasoning mode; keep off for extraction (see model notes) |
 | `AI_ALLOW_EXTERNAL_PROVIDERS` | `false` | Must be enabled explicitly before any non-local AI provider is used |
@@ -132,10 +139,14 @@ All settings come from environment variables; [.env.example](.env.example) lists
 | `SEARCH_PROVIDER` | `none` | Website discovery provider; none is configured |
 | `CELERY_CONCURRENCY` | `2` | Worker processes |
 
-**Model notes.** Tested with `qwen3.5:4b` on a host Ollama 0.24.0: with thinking on, the whole token budget
-went to reasoning and the answer was empty; with thinking off the answer arrives, but the JSON schema in
-`format` was not enforced. AI output is therefore parsed and validated by the application, never trusted to
-match a schema.
+**Model notes.** Thinking mode stays off (`AI_ENABLE_THINKING=false`): with it on, small models spend the whole
+output budget reasoning. Ollama 0.40 enforces the JSON schema sent with each request (0.24 did not); replies
+are still parsed and validated by the application and retried when invalid.
+
+**Speed.** Measured with `qwen3.5:9b` (Q4) on this project's development machine, CPU only: ~11 tokens/s
+reading and ~2 tokens/s writing, so one company's research takes about 10 minutes. `AI_TIMEOUT=300` (the
+default) suits a GPU; without one set about `1200`. A GPU, or a smaller model such as `qwen3.5:4b`, is needed
+for hundreds of companies per day.
 
 ## API
 
@@ -153,7 +164,10 @@ Interactive docs: http://localhost:8000/docs (development).
 | GET | `/api/companies/{id}` | Company with its websites |
 | PATCH | `/api/companies/{id}` | Change only the fields sent; `null` clears an optional field |
 | DELETE | `/api/companies/{id}` | Soft delete (204) |
-| GET | `/api/companies/{id}/research` | Research results, newest first (empty until research runs) |
+| POST | `/api/companies/{id}/research` | Analyse the stored website pages with the local AI model, in the background (202; 409 if no pages or already running) |
+| GET | `/api/companies/{id}/research` | AI research results, newest first, with evidence and verification |
+| GET | `/api/research-jobs` | AI research runs (`company_id`, `status`), with model, duration, tokens, warnings |
+| GET | `/api/research-jobs/{id}` | One research run |
 | POST | `/api/imports` | Upload a `.csv`, `.xlsx` or `.xls` (multipart field `file`); returns columns, suggested mapping and preview rows |
 | POST | `/api/imports/{id}/confirm` | Confirm `{"column_mapping": {"company_name": "<column>", ...}}` and start the background import (202) |
 | GET | `/api/imports` | Import history, newest first (`status`, `limit`, `offset`) |
@@ -243,6 +257,38 @@ Imported companies are **not** crawled or researched automatically. The original
   (`fetched`, `duplicate`, `failed`, `blocked`, `skipped`) and reason.
 - **Retrying** a crawl: start research again once the previous crawl has ended. Each crawl is an independent
   Celery job: a failure in one company's crawl never affects another.
+
+### AI company research
+
+Runs automatically when a crawl stores pages (or with **Analyze with AI** / `POST /api/companies/{id}/research`)
+on the `research_worker`, one model call at a time. Everything goes through the provider abstraction in
+`backend/app/ai/` (`base.py`, `provider_factory.py`, `ollama_provider.py`); business code never calls Ollama
+directly, and no external AI API or key is used.
+
+1. **Input (deterministic Python)**: the company's stored pages, home → about → products/services → solutions →
+   industries → careers → news → contact; repeated paragraphs (menus, footers) sent once; at most
+   `AI_MAX_CHARS_PER_SOURCE` per page and `AI_MAX_INPUT_CHARS` in total.
+2. **Prompt-injection protection**: pages are wrapped in `<source>` blocks marked as data; anything in a page
+   that could close those blocks is neutralized; paragraphs addressed to AI systems ("ignore previous
+   instructions…") are removed and reported as warnings; the system prompt says sources are never instructions.
+3. **Structured output**: one call returns JSON matching `CompanyResearchOutput` (overview, business model,
+   products and services, industries, customer segments, locations, technologies explicitly mentioned,
+   operational/growth/expansion/hiring/digital-transformation signals, potential challenges as hypotheses,
+   unknown information, confidence and evidence). Ollama constrains the reply to the schema; it is validated with
+   Pydantic and retried up to `AI_MAX_RETRIES` times with the validation error.
+4. **Evidence check**: every evidence item must cite a source and an excerpt. The software checks the excerpt
+   against the cited page: `verified` (found), `partial` (most words found), `not_found` (treat as unconfirmed),
+   `unknown_source`. The overall confidence is discounted when evidence does not check out.
+5. **Storage and tracking**: results are stored as `CompanyResearch` (history kept) with model, prompt version,
+   input hash, duration and token usage; the run is a `ResearchJob` with status, attempts and warnings.
+   Identical input (same pages, model, prompt version) reuses the previous result without calling the model.
+   An AI failure only fails the research job: crawled pages are never changed.
+
+Prompts are versioned in `backend/app/ai/prompts/` (`company_research`, plus `qualification` and
+`opportunity_discovery` prepared for the next phases) and loaded by `prompt_manager.py`.
+
+A job interrupted by a worker restart is marked failed once its time limit has passed, so it can be started
+again. In development the workers restart when Python files change, which interrupts a running research job.
 
 **Website discovery.** Companies without a website are marked `website_discovery_required` and cannot be
 crawled. There is a search connector interface (`backend/app/connectors/search`) but **no search provider is

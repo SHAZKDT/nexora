@@ -14,7 +14,12 @@ if TYPE_CHECKING:
 
 
 class ResearchJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """One end-to-end research run for a company (crawl, extract, analyse, qualify)."""
+    """One AI research run for a company: its stored website pages in, a CompanyResearch out.
+
+    Tracks the model, prompt version, input hash (identical input reuses the earlier result
+    instead of calling the model again), duration, token usage, attempts and warnings. A failed
+    run never touches the crawled source documents.
+    """
 
     __tablename__ = "research_jobs"
 
@@ -27,12 +32,34 @@ class ResearchJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
+    # "manual" (requested by a person) or "after_crawl" (started when a crawl finished).
+    trigger: Mapped[str] = mapped_column(String(20), default="manual", nullable=False)
+    crawl_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("crawl_jobs.id", ondelete="SET NULL", use_alter=True), index=True
+    )
+    ai_provider: Mapped[str | None] = mapped_column(String(50))
+    model_name: Mapped[str | None] = mapped_column(String(255))
+    prompt_version: Mapped[str | None] = mapped_column(String(50))
+    input_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    source_count: Mapped[int | None] = mapped_column(Integer)
+    input_chars: Mapped[int | None] = mapped_column(Integer)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer)
+    # True when an earlier result with the same input hash was reused (no model call).
+    reused_result: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # E.g. text addressed to AI systems that was removed from a source, or a truncated input.
+    warnings: Mapped[list | None] = mapped_column(JSONType)
     celery_task_id: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    crawl_jobs: Mapped[list["CrawlJob"]] = relationship(back_populates="research_job")
+    company: Mapped["Company"] = relationship()
+    crawl_jobs: Mapped[list["CrawlJob"]] = relationship(
+        back_populates="research_job", foreign_keys="CrawlJob.research_job_id"
+    )
 
 
 class CrawlJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -74,7 +101,7 @@ class CrawlJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     company: Mapped["Company"] = relationship()
-    research_job: Mapped[ResearchJob | None] = relationship(back_populates="crawl_jobs")
+    research_job: Mapped[ResearchJob | None] = relationship(back_populates="crawl_jobs", foreign_keys=[research_job_id])
     pages: Mapped[list["CrawlPage"]] = relationship(
         back_populates="crawl_job",
         cascade="all, delete-orphan",

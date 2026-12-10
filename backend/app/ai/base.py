@@ -1,7 +1,7 @@
 """Provider-neutral interface for local language models.
 
 Business code depends only on `AIProvider`; concrete runtimes (Ollama now, llama.cpp later)
-are chosen by configuration in `app.ai.factory`.
+are chosen by configuration in `app.ai.provider_factory`.
 """
 
 from abc import ABC, abstractmethod

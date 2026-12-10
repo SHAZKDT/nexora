@@ -32,11 +32,11 @@ Phase 4 adds `CrawlPage` for per-page crawl results.
 | UploadedFile | `uploaded_files` | An uploaded spreadsheet | Stored under a generated path, never the user's file name; SHA-256 kept |
 | ImportJob | `import_jobs` | Processing one uploaded file | Status `awaiting_confirmation` → `queued` → `running` → `completed` / `failed`; detected columns, mapping, progress and counts |
 | ImportRowIssue | `import_row_issues` | A row skipped (invalid, duplicate) or flagged (possible duplicate) | Row number as in the spreadsheet; mapped values; links to the existing or created company |
-| ResearchJob | `research_jobs` | One research run for a company | Status `pending` → `running` → `completed` / `failed` / `cancelled` |
+| ResearchJob | `research_jobs` | One AI research run for a company | Status `pending` → `running` → `completed` / `failed`; trigger (manual / after crawl), model, prompt version, input hash, sources and characters sent, attempts, duration, token usage, reused result, warnings (e.g. removed prompt injection) |
 | CrawlJob | `crawl_jobs` | Crawling one company's website | Status `pending` / `running` / `completed` / `partial` / `failed` / `cancelled`; scope domains, robots.txt result, counters (discovered, fetched, failed, blocked), cancellation request |
 | CrawlPage | `crawl_pages` | One page chosen during a crawl | Kind (homepage, about, …), depth, priority, outcome (`fetched`, `duplicate`, `failed`, `blocked`, `skipped`), attempts, HTTP status, reason, link to its source document |
 | SourceDocument | `source_documents` | Evidence: usually one fetched page | `content_hash` (SHA-256) to skip unchanged pages; `crawl_status`; text is untrusted |
-| CompanyResearch | `company_research` | One research result | New runs add rows (history kept); findings are typed (below); `research_confidence` high/medium/low/unknown |
+| CompanyResearch | `company_research` | One AI research result | Summary, business model, lists (products and services, industries, customer segments, locations, technologies, operational/growth/expansion/hiring/digital-transformation signals, potential challenges, unknown information), confidence (model score and level), evidence with verification, source documents used, input hash, model, prompt version, duration, tokens. New runs add rows |
 | LeadQualification | `lead_qualifications` | ICP scoring result | `icp_score` 0–100 enforced; records `icp_version` used; defaults to `needs_review` |
 | Opportunity | `opportunities` | A sales opportunity hypothesis | `review_status` starts at `pending_review`; reviewer and time recorded |
 | Contact | `contacts` | A person at a company | Only from a real source; `source = website` requires a `source_document_id` |
@@ -50,20 +50,24 @@ extend in a migration.
 
 ## Findings and evidence
 
-JSON list fields in `CompanyResearch` (`products_and_services`, `industries_served`, `locations`,
-`technologies`, `operational_signals`, `growth_signals`) hold findings of this shape, validated by
-`app.schemas.research.Finding`:
+`CompanyResearch` list fields hold short statements. Each important statement is backed by an entry in
+`evidence_references`:
 
 ```json
 {
-  "value": "Cold-chain logistics",
-  "kind": "fact",
-  "evidence": [{"source_document_id": "…", "source_url": "https://acme.com/about", "quote": "We ship chilled goods"}]
+  "claim": "Offers refrigerated trucking",
+  "source_url": "https://acme.com/about/",
+  "source_document_id": "…",
+  "supporting_excerpt": "We operate refrigerated trucking and cold-chain warehousing",
+  "evidence_type": "direct_fact",
+  "confidence": 0.95,
+  "verification": "verified"
 }
 ```
 
-`kind` is `fact` (stated in a source), `inference` (reasoned from cited facts), `hypothesis` (plausible but
-unconfirmed) or `unknown` (not enough evidence).
+`evidence_type` comes from the model: `direct_fact` (the page states it) or `inference` (reasoned from it).
+`verification` is computed by the software by looking for the excerpt in the cited page: `verified`, `partial`,
+`not_found` (unconfirmed — possibly invented) or `unknown_source`. Potential challenges are hypotheses.
 
 ## Deletion
 

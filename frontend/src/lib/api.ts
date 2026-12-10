@@ -105,27 +105,63 @@ export interface CompanyQuery {
   offset?: number;
 }
 
-export interface EvidenceRef {
-  source_document_id: string | null;
+export interface EvidenceRecord {
+  claim: string;
   source_url: string | null;
-  quote: string | null;
-}
-
-export interface Finding {
-  value: string;
-  kind: "fact" | "inference" | "hypothesis" | "unknown";
-  evidence: EvidenceRef[];
+  source_document_id: string | null;
+  supporting_excerpt: string | null;
+  evidence_type: "direct_fact" | "inference" | null;
+  confidence: number | null;
+  verification: "verified" | "partial" | "not_found" | "unknown_source" | null;
 }
 
 export interface CompanyResearch {
   id: string;
-  research_summary: string | null;
+  research_job_id: string | null;
+  company_summary: string | null;
   business_model: string | null;
-  products_and_services: Finding[] | null;
-  industries_served: Finding[] | null;
+  products_and_services: string[] | null;
+  industries_served: string[] | null;
+  customer_segments: string[] | null;
+  locations: string[] | null;
+  technologies: string[] | null;
+  operational_signals: string[] | null;
+  growth_signals: string[] | null;
+  expansion_signals: string[] | null;
+  hiring_signals: string[] | null;
+  digital_transformation_signals: string[] | null;
+  potential_challenges: string[] | null;
+  unknown_information: string[] | null;
   research_confidence: "high" | "medium" | "low" | "unknown";
+  confidence_score: number | null;
+  evidence_references: EvidenceRecord[] | null;
+  source_document_ids: string[] | null;
   model_name: string | null;
+  prompt_version: string | null;
+  duration_ms: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
   created_at: string;
+}
+
+export interface ResearchJob {
+  id: string;
+  company: { id: string; company_name: string };
+  status: "pending" | "running" | "completed" | "failed" | "cancelled";
+  trigger: string;
+  model_name: string | null;
+  source_count: number | null;
+  input_chars: number | null;
+  attempts: number;
+  duration_ms: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  reused_result: boolean;
+  warnings: { type: string; source_url?: string; excerpt?: string; detail?: string }[] | null;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
 }
 
 export class ApiError extends Error {
@@ -151,7 +187,7 @@ export function errorMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_PATH}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -186,8 +222,6 @@ export const api = {
   updateCompany: (id: string, data: CompanyUpdate) =>
     request<Company>(`/companies/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCompany: (id: string) => request<null>(`/companies/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  companyResearch: (id: string) =>
-    request<Page<CompanyResearch> & { company_id: string }>(`/companies/${encodeURIComponent(id)}/research`),
 };
 
 // ---- Imports ------------------------------------------------------------------------------
@@ -357,4 +391,13 @@ export const crawlApi = {
     request<Page<SourceSummary>>(`/companies/${encodeURIComponent(companyId)}/sources?${qs(query)}`),
   source: (companyId: string, sourceId: string) =>
     request<SourceDocument>(`/companies/${encodeURIComponent(companyId)}/sources/${encodeURIComponent(sourceId)}`),
+};
+
+export const researchApi = {
+  start: (companyId: string) =>
+    request<ResearchJob>(`/companies/${encodeURIComponent(companyId)}/research`, { method: "POST" }),
+  jobs: (companyId: string, limit = 1) =>
+    request<Page<ResearchJob>>(`/research-jobs?${qs({ company_id: companyId, limit })}`),
+  results: (companyId: string) =>
+    request<Page<CompanyResearch> & { company_id: string }>(`/companies/${encodeURIComponent(companyId)}/research?limit=1`),
 };

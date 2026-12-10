@@ -5,8 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { CrawlPanel, SourcesPanel } from "@/components/crawl";
+import { ResearchFindings } from "@/components/research";
 import { Alert, Badge, Button, Card, CardHeader, PageHeader } from "@/components/ui";
-import { api, type Company, type CompanyResearch, type CompanyUpdate, type Page } from "@/lib/api";
+import { api, type Company, type CompanyUpdate } from "@/lib/api";
 
 function Field({ label, value, href }: { label: string; value: string | null; href?: string }) {
   return (
@@ -31,7 +32,6 @@ export default function CompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [company, setCompany] = useState<Company | null>(null);
-  const [research, setResearch] = useState<Page<CompanyResearch> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sourcesVersion, setSourcesVersion] = useState(0);
@@ -39,9 +39,7 @@ export default function CompanyDetailPage() {
 
   const load = useCallback(async () => {
     try {
-      const [c, r] = await Promise.all([api.getCompany(id), api.companyResearch(id)]);
-      setCompany(c);
-      setResearch(r);
+      setCompany(await api.getCompany(id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load company");
     }
@@ -195,27 +193,9 @@ export default function CompanyDetailPage() {
             <SourcesPanel companyId={company.id} refreshKey={sourcesVersion} />
           </div>
 
-          <Card className="mt-6">
-            <CardHeader title="Research findings" />
-            {research && research.total > 0 ? (
-              <ul className="divide-y divide-slate-100">
-                {research.items.map((r) => (
-                  <li key={r.id} className="px-5 py-4">
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <span>{new Date(r.created_at).toLocaleString()}</span>
-                      <Badge>Confidence: {r.research_confidence}</Badge>
-                      {r.model_name && <span>{r.model_name}</span>}
-                    </div>
-                    {r.research_summary && <p className="mt-2 text-sm text-slate-800">{r.research_summary}</p>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="px-5 py-4 text-sm text-slate-500">
-                No findings yet. AI analysis of the stored pages arrives in a later phase.
-              </p>
-            )}
-          </Card>
+          <div className="mt-6">
+            <ResearchFindings companyId={company.id} refreshKey={sourcesVersion} />
+          </div>
         </>
       )}
     </>

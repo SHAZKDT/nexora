@@ -28,10 +28,15 @@ x-backend-env: &backend-env
   USE_DOCKER_OLLAMA: ${USE_DOCKER_OLLAMA:-y}
   # Empty = derived from USE_DOCKER_OLLAMA (http://ollama:11434 or http://host.docker.internal:11434).
   OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
-  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
-  AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-180}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
+  AI_TIMEOUT: ${AI_TIMEOUT:-300}
+  AI_KEEP_ALIVE: ${AI_KEEP_ALIVE:-30m}
   AI_CONTEXT_TOKENS: ${AI_CONTEXT_TOKENS:-8192}
-  AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-1024}
+  AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-2048}
+  AI_MAX_INPUT_CHARS: ${AI_MAX_INPUT_CHARS:-12000}
+  AI_MAX_CHARS_PER_SOURCE: ${AI_MAX_CHARS_PER_SOURCE:-3000}
+  AI_MAX_RETRIES: ${AI_MAX_RETRIES:-2}
+  AI_AUTO_RESEARCH_AFTER_CRAWL: ${AI_AUTO_RESEARCH_AFTER_CRAWL:-true}
   AI_TEMPERATURE: ${AI_TEMPERATURE:-0.1}
   AI_ENABLE_THINKING: ${AI_ENABLE_THINKING:-false}
   AI_ALLOW_EXTERNAL_PROVIDERS: ${AI_ALLOW_EXTERNAL_PROVIDERS:-false}
@@ -112,7 +117,7 @@ services:
     restart: "no"
     environment:
       OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
     volumes:
       - ./docker/ollama/init-model.sh:/init-model.sh:ro
     entrypoint: ["/bin/sh", "/init-model.sh"]
@@ -161,6 +166,27 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d general@$$HOSTNAME --timeout 5 | grep -q pong"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  # AI research on the "research" queue. One process by default (AI_CONCURRENCY=1) so the local
+  # model never runs several inferences at once.
+  research_worker:
+    image: nexora-backend:latest
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "research", "-n", "research@%h", "--loglevel=INFO", "--concurrency=${AI_CONCURRENCY:-1}", "--prefetch-multiplier=1"]
+    environment:
+      <<: *backend-env
+    networks: [app, data]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach Ollama on the host when USE_DOCKER_OLLAMA=n
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d research@$$HOSTNAME --timeout 5 | grep -q pong"]
       interval: 30s
       timeout: 15s
       retries: 3

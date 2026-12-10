@@ -27,6 +27,9 @@ _settings = get_settings()
 )
 def run_crawl(job_id: str) -> None:
     with get_sessionmaker()() as session:
+        from app.services.job_recovery import fail_stale_jobs
+
+        fail_stale_jobs(session, get_settings())
         job = session.get(CrawlJob, uuid.UUID(job_id))
         if job is None or job.status != CrawlJobStatus.PENDING:
             logger.info("crawl job not pending; skipping", extra={"crawl_job_id": job_id})
@@ -42,6 +45,24 @@ def run_crawl(job_id: str) -> None:
             logger.exception("crawl job failed", extra={"crawl_job_id": job_id})
             _fail(session, job_id, "The crawl stopped unexpectedly")
         logger.info("crawl job finished", extra={"crawl_job_id": job_id})
+        _start_research(session, job_id)
+
+
+def _start_research(session, job_id: str) -> None:  # noqa: ANN001
+    """After a crawl that stored pages, queue AI research for the company (if enabled)."""
+    from app.services.research_jobs import ResearchJobService
+
+    try:
+        session.rollback()
+        job = session.get(CrawlJob, uuid.UUID(job_id))
+        if job is None or job.status not in (CrawlJobStatus.COMPLETED, CrawlJobStatus.PARTIAL):
+            return
+        research = ResearchJobService(session).start_after_crawl(job)
+        if research is not None:
+            research.celery_task_id = celery_app.send_task("research.run", args=[str(research.id)]).id
+            session.commit()
+    except Exception:  # noqa: BLE001 - the crawl result stands even if research cannot be queued
+        logger.exception("could not queue research after crawl", extra={"crawl_job_id": job_id})
 
 
 async def _crawl(session, job: CrawlJob) -> None:  # noqa: ANN001

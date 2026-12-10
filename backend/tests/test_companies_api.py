@@ -286,15 +286,20 @@ def test_research_lists_newest_first_with_findings(client, db_session) -> None:
             CompanyResearch(
                 company_id=cid,
                 research_summary="new",
-                industries_served=[
+                industries_served=["Cold chain"],
+                evidence_references=[
                     {
-                        "value": "Cold chain",
-                        "kind": "fact",
-                        "evidence": [{"source_document_id": doc_id, "quote": "We ship chilled goods"}],
+                        "claim": "Serves cold-chain customers",
+                        "source_url": "https://acme.com/about",
+                        "source_document_id": doc_id,
+                        "supporting_excerpt": "We ship chilled goods",
+                        "evidence_type": "direct_fact",
+                        "confidence": 0.9,
+                        "verification": "verified",
                     }
                 ],
                 research_confidence="medium",
-                model_name="qwen3.5:4b",
+                model_name="qwen3.5:9b",
                 created_at=now,
             ),
         ]
@@ -302,9 +307,11 @@ def test_research_lists_newest_first_with_findings(client, db_session) -> None:
     db_session.commit()
 
     body = client.get(f"{API}/{company['id']}/research").json()
-    assert body["total"] == 2 and [r["research_summary"] for r in body["items"]] == ["new", "old"]
-    finding = body["items"][0]["industries_served"][0]
-    assert finding["kind"] == "fact" and finding["evidence"][0]["source_document_id"] == doc_id
+    assert body["total"] == 2 and [r["company_summary"] for r in body["items"]] == ["new", "old"]
+    newest = body["items"][0]
+    assert newest["industries_served"] == ["Cold chain"]
+    evidence = newest["evidence_references"][0]
+    assert evidence["source_document_id"] == doc_id and evidence["verification"] == "verified"
     assert body["items"][1]["research_confidence"] == "unknown"
 
     client.delete(f"{API}/{company['id']}")

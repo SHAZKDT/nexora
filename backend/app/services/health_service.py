@@ -5,7 +5,7 @@ import tempfile
 
 from sqlalchemy import text
 
-from app.ai.factory import get_ai_provider
+from app.ai.provider_factory import get_ai_provider
 from app.core.config import get_settings
 from app.core.redis import get_redis
 from app.core.storage import storage_dirs
