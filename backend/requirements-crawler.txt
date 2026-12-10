@@ -1,0 +1,2 @@
+# Crawl worker only (the API image does not need a browser). Pinned: the crawler uses its API directly.
+crawl4ai==0.9.6

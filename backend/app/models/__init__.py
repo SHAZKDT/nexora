@@ -7,23 +7,27 @@ from app.models.enums import (
     CompanyStatus,
     ConfidenceLevel,
     ContactSource,
+    CrawlJobStatus,
+    CrawlPageStatus,
     CrawlStatus,
     DuplicateStatus,
     ImportIssueType,
     ImportStatus,
     JobStatus,
+    PageCategory,
     Priority,
     QualificationStatus,
     ReviewStatus,
     SourceType,
     UserRole,
     VerificationStatus,
+    WebsiteDiscoveryStatus,
     WebsiteSource,
     WebsiteType,
 )
 from app.models.icp import ICPConfiguration, ProductAndService
 from app.models.imports import ImportJob, ImportRowIssue, UploadedFile
-from app.models.jobs import CrawlJob, ResearchJob
+from app.models.jobs import CrawlJob, CrawlPage, ResearchJob
 from app.models.research import CompanyResearch, LeadQualification, Opportunity, SourceDocument
 from app.models.user import User
 
@@ -37,6 +41,9 @@ __all__ = [
     "Contact",
     "ContactSource",
     "CrawlJob",
+    "CrawlJobStatus",
+    "CrawlPage",
+    "CrawlPageStatus",
     "CrawlStatus",
     "DuplicateStatus",
     "ICPConfiguration",
@@ -46,6 +53,7 @@ __all__ = [
     "ImportStatus",
     "JobStatus",
     "LeadQualification",
+    "PageCategory",
     "Opportunity",
     "Priority",
     "ProductAndService",
@@ -58,6 +66,7 @@ __all__ = [
     "User",
     "UserRole",
     "VerificationStatus",
+    "WebsiteDiscoveryStatus",
     "WebsiteSource",
     "WebsiteType",
 ]

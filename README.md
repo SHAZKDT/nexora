@@ -12,7 +12,8 @@ The platform is built **phase by phase**; each phase is completed and tested bef
 | 1 | **Foundation** — Docker stack, FastAPI, PostgreSQL + Alembic, Redis, Celery, Ollama, storage volumes, Next.js shell | ✅ Done ([verification](docs/phase-1-verification.md)) |
 | 2 | **Database design & company management** — all 15 entities, company CRUD API, duplicate detection, normalization | ✅ Done ([data model](docs/data-model.md), [verification](docs/phase-2-verification.md)) |
 | 3 | **Excel and CSV import** — upload, preview, column mapping, background import, duplicate warnings, error report | ✅ Done ([verification](docs/phase-3-verification.md)) |
-| Next | Website discovery, crawling, AI research, ICP scoring, opportunities, dashboard, authentication | Planned |
+| 4 | **Website discovery and crawling** — search connector interface, guarded headless-browser crawler, crawl jobs, source documents | ✅ Done ([verification](docs/phase-4-verification.md)) |
+| Next | AI research, ICP scoring, opportunities, dashboard, authentication | Planned |
 
 ## Repository layout
 
@@ -121,6 +122,14 @@ All settings come from environment variables; [.env.example](.env.example) lists
 | `AI_ALLOW_EXTERNAL_PROVIDERS` | `false` | Must be enabled explicitly before any non-local AI provider is used |
 | `FRONTEND_PORT` / `BACKEND_PORT` | `3000` / `8000` | Ports on localhost (backend only in development) |
 | `IMPORT_MAX_FILE_MB` / `IMPORT_MAX_ROWS` | `20` / `50000` | Upload limits; the file size limit also sizes the frontend proxy's request buffer |
+| `CRAWL_CONCURRENCY` | `2` | Companies crawled at the same time (one headless browser each) |
+| `CRAWL_MAX_PAGES` / `CRAWL_MAX_DEPTH` | `12` / `2` | Pages fetched per crawl; link hops from the start page |
+| `CRAWL_DOMAIN_DELAY_SECONDS` | `2` | Minimum gap between requests to one domain, across all workers (robots.txt `Crawl-delay` wins if larger) |
+| `CRAWL_PAGE_TIMEOUT_SECONDS` / `CRAWL_JOB_TIMEOUT_SECONDS` | `30` / `600` | Per page and per crawl |
+| `CRAWL_PAGE_RETRIES` | `2` | Retries for timeouts, 429 and 5xx (with backoff) |
+| `CRAWL_DOMAIN_ALLOWLIST` / `CRAWL_DOMAIN_DENYLIST_EXTRA` | empty | Restrict crawling to listed domains / add domains to the built-in denylist |
+| `CRAWL_USER_AGENT` | `NexoraResearchBot/0.1 (…)` | Identifies the crawler to websites and robots.txt |
+| `SEARCH_PROVIDER` | `none` | Website discovery provider; none is configured |
 | `CELERY_CONCURRENCY` | `2` | Worker processes |
 
 **Model notes.** Tested with `qwen3.5:4b` on a host Ollama 0.24.0: with thinking on, the whole token budget
@@ -150,6 +159,12 @@ Interactive docs: http://localhost:8000/docs (development).
 | GET | `/api/imports` | Import history, newest first (`status`, `limit`, `offset`) |
 | GET | `/api/imports/{id}` | Status, progress and counts; preview rows while awaiting confirmation |
 | GET | `/api/imports/{id}/errors` | Rows not imported or flagged (`issue_type`, `limit`, `offset`); `format=csv` downloads the report |
+| POST | `/api/companies/{id}/crawl` | Start researching the company's website (202; 409 if it has no website or a crawl is running) |
+| GET | `/api/crawl-jobs` | Crawl jobs, newest first (`status`, `company_id`, `limit`, `offset`) |
+| GET | `/api/crawl-jobs/{id}` | Progress, counts and every selected page with its outcome |
+| POST | `/api/crawl-jobs/{id}/cancel` | Cancel a queued crawl, or stop a running one before its next page |
+| GET | `/api/companies/{id}/sources` | Stored pages (source documents) with excerpts |
+| GET | `/api/companies/{id}/sources/{source_id}` | One source document with its full text |
 | POST | `/api/companies/{id}/websites` | Add a website (`primary`, `secondary`, `regional`, `product`, `other`) |
 | PATCH | `/api/companies/{id}/websites/{website_id}` | Change type or `verification_status` |
 | DELETE | `/api/companies/{id}/websites/{website_id}` | Remove a website |
@@ -198,6 +213,42 @@ Every change is written to `audit_logs` with old and new values.
 Imported companies are **not** crawled or researched automatically. The original file is kept in the
 `uploads_data` volume.
 
+### Website research (crawling)
+
+**Start research** on a company page (or `POST /api/companies/{id}/crawl`) queues a crawl on the
+`crawl_worker`, which renders pages in headless Chromium via Crawl4AI, so JavaScript-built sites work.
+
+- **Scope**: only the company's own website domains (non-rejected websites) and their subdomains. A home page
+  that redirects to another domain stops the crawl with a message; add that domain as a website to allow it.
+- **Which pages**: home page, then about, products & services, solutions, industries, careers, news and
+  contact pages, found from the site's links (including navigation, header and footer). Pages are taken breadth
+  first in that order, at most `CRAWL_MAX_PAGES`, three of each kind, two links deep. Login, account, cart,
+  checkout, search pages and non-HTML files are never opened. The site is not crawled exhaustively.
+- **Politeness**: robots.txt is always respected (a 4xx means no restrictions; an unreachable or failing
+  robots.txt means do not crawl). Requests to one domain are spaced by `CRAWL_DOMAIN_DELAY_SECONDS` across all
+  workers (Redis). Timeouts, retries with backoff, and size limits per page and per download.
+- **No bypassing**: logins, CAPTCHAs/bot checks and paywalls are detected and recorded as **blocked**, never
+  solved or evaded. Crawl4AI's stealth, "magic", user simulation and pop-up removal features are switched off.
+- **Network guard (SSRF protection)**: Chromium and the robots.txt client can only reach the internet through
+  a guard proxy inside the worker. For every connection — redirects, scripts and sub-requests included — it
+  allows only ports 80/443, applies the domain allow/deny lists, resolves DNS itself, refuses the connection if
+  **any** address is private, loopback, link-local, carrier-grade NAT, multicast or a cloud metadata endpoint,
+  connects to the exact address it checked (no DNS rebinding), and caps each download.
+- **What is stored**: one `SourceDocument` per page with its URL, title, cleaned text (navigation, footers and
+  invisible elements removed), SHA-256 content hash, HTTP status and fetch time. Pages with the same content as an
+  already stored page, now or in earlier crawls, are recorded as **duplicate** and not stored again. Text from
+  websites is untrusted: it is shown as plain text and never followed as instructions.
+- **Statuses**: `pending`, `running`, `completed` (all chosen pages worked), `partial` (some failed or were
+  blocked), `failed` (no page could be fetched), `cancelled`. Every chosen page is listed with its outcome
+  (`fetched`, `duplicate`, `failed`, `blocked`, `skipped`) and reason.
+- **Retrying** a crawl: start research again once the previous crawl has ended. Each crawl is an independent
+  Celery job: a failure in one company's crawl never affects another.
+
+**Website discovery.** Companies without a website are marked `website_discovery_required` and cannot be
+crawled. There is a search connector interface (`backend/app/connectors/search`) but **no search provider is
+configured or built in**: websites are never guessed. Once an approved provider is added, its results are stored
+only as unverified candidate websites for a person to confirm.
+
 ## Development
 
 ```powershell
@@ -219,6 +270,8 @@ docker compose run --rm --no-deps backend alembic revision --autogenerate -m "de
 ```powershell
 docker compose logs -f backend celery_worker
 ```
+
+The crawl worker image (`nexora-crawler`) includes Chromium and is about 3 GB; the API image stays small.
 
 If a newly added page returns 404 in development, restart the frontend (`docker compose restart frontend`):
 the dev server in Docker on Windows does not always notice new route folders.

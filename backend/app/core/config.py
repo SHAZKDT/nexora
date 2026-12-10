@@ -11,6 +11,22 @@ from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+BUILTIN_CRAWL_DENYLIST = (
+    "linkedin.com",
+    "facebook.com",
+    "instagram.com",
+    "x.com",
+    "twitter.com",
+    "tiktok.com",
+    "youtube.com",
+    "google.com",
+    "bing.com",
+    "glassdoor.com",
+    "indeed.com",
+    "crunchbase.com",
+    "zoominfo.com",
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
@@ -44,6 +60,36 @@ class Settings(BaseSettings):
     import_preview_rows: int = Field(10, ge=1, le=100)
     # Limit on the unpacked size of an .xlsx (a zip archive), against "zip bombs".
     import_max_uncompressed_mb: int = Field(250, ge=1)
+
+    # --- Website crawling ---
+    crawl_max_pages: int = Field(12, ge=1, le=100)  # pages fetched per company per crawl
+    crawl_max_depth: int = Field(2, ge=0, le=4)  # link hops from the start page
+    crawl_max_per_category: int = Field(3, ge=1, le=20)
+    crawl_max_candidates: int = Field(60, ge=1, le=500)  # relevant pages considered per crawl
+    crawl_max_links_considered: int = Field(500, ge=10)  # links examined per page
+    crawl_page_timeout_seconds: float = Field(30, ge=5, le=180)
+    crawl_job_timeout_seconds: int = Field(600, ge=60, le=7200)
+    crawl_page_retries: int = Field(2, ge=0, le=5)
+    crawl_retry_backoff_seconds: float = Field(3, ge=0, le=60)
+    # Minimum gap between requests to the same domain, across all workers (robots.txt Crawl-delay
+    # is honoured when larger, up to crawl_max_crawl_delay_seconds).
+    crawl_domain_delay_seconds: float = Field(2.0, ge=0.5, le=60)
+    crawl_max_crawl_delay_seconds: float = Field(30, ge=1, le=300)
+    crawl_max_page_bytes: int = Field(5 * 1024 * 1024, ge=100_000)  # rendered HTML per page
+    crawl_max_connection_bytes: int = Field(15 * 1024 * 1024, ge=1_000_000)  # any single download
+    crawl_max_text_chars: int = Field(100_000, ge=1_000)  # extracted text stored per page
+    crawl_allowed_ports: str = "80,443"
+    # Comma-separated domains. Allowlist empty = any public domain. The denylist is the built-in
+    # list (social networks, search engines, data brokers whose terms forbid crawling) plus these.
+    crawl_domain_allowlist: str = ""
+    crawl_domain_denylist_extra: str = ""
+    crawl_user_agent: str = "NexoraResearchBot/0.1 (company research; respects robots.txt)"
+    # Only for tests: let the network guard reach private addresses. Never enable in deployment.
+    crawl_allow_private_networks: bool = False
+
+    # --- Website discovery ---
+    # "none" until an approved search provider is configured.
+    search_provider: Literal["none"] = "none"
 
     # --- Redis / Celery ---
     redis_url: str = "redis://redis:6379/0"
@@ -86,6 +132,19 @@ class Settings(BaseSettings):
     @property
     def import_max_file_bytes(self) -> int:
         return self.import_max_file_mb * 1024 * 1024
+
+    @property
+    def crawl_ports(self) -> frozenset[int]:
+        return frozenset(int(p) for p in self.crawl_allowed_ports.split(",") if p.strip().isdigit())
+
+    @property
+    def crawl_allowlist(self) -> tuple[str, ...]:
+        return tuple(d.strip().lower().lstrip(".") for d in self.crawl_domain_allowlist.split(",") if d.strip())
+
+    @property
+    def crawl_denylist(self) -> tuple[str, ...]:
+        extra = (d.strip().lower().lstrip(".") for d in self.crawl_domain_denylist_extra.split(",") if d.strip())
+        return (*BUILTIN_CRAWL_DENYLIST, *extra)
 
     @property
     def resolved_ollama_base_url(self) -> str:

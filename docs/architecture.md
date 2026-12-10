@@ -16,7 +16,8 @@ The browser only talks to the Next.js server. Requests under `/api/*` are forwar
 |---------|-------|---------|-----------|
 | `frontend` | `frontend/Dockerfile` | Next.js UI (dev server in development, standalone server in production) | `127.0.0.1:${FRONTEND_PORT}` |
 | `backend` | `backend/Dockerfile` | FastAPI; applies Alembic migrations on start | development only: `127.0.0.1:${BACKEND_PORT}` |
-| `celery_worker` | same image as backend | Background jobs | no |
+| `celery_worker` | same image as backend | Background jobs on the default queue (imports, checks) | no |
+| `crawl_worker` | `backend/Dockerfile` target `crawler` (adds Crawl4AI + Chromium) | Website crawls on the `crawl` queue; `CRAWL_CONCURRENCY` processes | no |
 | `postgres` | `postgres:16-alpine` | Structured data | no |
 | `redis` | `redis:7-alpine` | Celery broker (db 0) and results (db 1); append-only persistence | no |
 | `ollama` | `ollama/ollama` | Local model runtime (`USE_DOCKER_OLLAMA=y` only) | no |
@@ -28,11 +29,25 @@ The browser only talks to the Next.js server. Requests under `/api/*` are forwar
 
 | Network | Type | Members |
 |---------|------|---------|
-| `data` | `internal: true` (no outbound access, unreachable from outside Docker) | postgres, redis, backend, celery_worker |
-| `app` | bridge | frontend, backend, celery_worker, ollama |
+| `data` | `internal: true` (no outbound access, unreachable from outside Docker) | postgres, redis, backend, celery_worker, crawl_worker |
+| `app` | bridge | frontend, backend, celery_worker, crawl_worker, ollama |
 
 PostgreSQL, Redis and Ollama publish no ports. With `USE_DOCKER_OLLAMA=n`, backend and worker reach the
 host's Ollama through `host.docker.internal` (mapped to the host gateway on Linux).
+
+### Crawler network guard
+
+The crawl worker itself sits on both networks (it must reach PostgreSQL and Redis), so the browser is not
+trusted with direct network access. Each crawl starts a guard proxy on `127.0.0.1` in the worker
+(`app/crawler/netguard.py`); Chromium is launched with that proxy (including for loopback addresses) and with
+QUIC and WebRTC UDP disabled, and robots.txt is fetched through it too. The guard resolves every host itself,
+refuses any non-public or metadata address, and connects to the checked IP, so redirects, page scripts and DNS
+rebinding cannot reach internal services.
+
+```
+Chromium ──► guard proxy (127.0.0.1) ──► DNS check ──► public IP only ──► website
+                        └── refuses: private / loopback / link-local / metadata / non-80/443 / denylisted
+```
 
 ## Volumes
 
@@ -49,7 +64,9 @@ host's Ollama through `host.docker.internal` (mapped to the host gateway on Linu
 ## Backend layout (`backend/app`)
 
 ```
-api/            HTTP routes: health, routes/system, routes/companies
+api/            HTTP routes: health, routes/system, routes/companies, routes/imports, routes/crawl
+crawler/        crawl engine, Crawl4AI fetcher, URL/network policy, guard proxy, robots.txt, rate limiter
+connectors/     external connectors (search provider interface for website discovery; none configured)
 core/           settings, JSON logging, Redis client, storage paths
 db/             SQLAlchemy base and session
 models/         15 entities, see data-model.md

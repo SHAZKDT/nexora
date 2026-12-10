@@ -5,7 +5,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.models.enums import CompanyStatus, DuplicateStatus, VerificationStatus, WebsiteSource, WebsiteType
+from app.models.enums import (
+    CompanyStatus,
+    DuplicateStatus,
+    VerificationStatus,
+    WebsiteDiscoveryStatus,
+    WebsiteSource,
+    WebsiteType,
+)
 
 
 def _strip(value: object) -> object:
@@ -93,6 +100,7 @@ class CompanyRead(BaseModel):
     normalized_name: str
     website: str | None
     primary_domain: str | None
+    website_discovery_status: WebsiteDiscoveryStatus
     industry: str | None
     country: str | None
     city: str | None

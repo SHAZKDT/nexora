@@ -29,3 +29,10 @@ Thumbs.db
 # Local file storage (only used when running the backend outside Docker)
 storage/*/*
 !storage/*/.gitkeep
+
+# Browser caches/profiles, should a crawler ever run with HOME inside the source tree
+backend/.cache/
+backend/.config/
+backend/.fontconfig/
+backend/.local/
+backend/.crawl4ai/

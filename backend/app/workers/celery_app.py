@@ -10,7 +10,7 @@ celery_app = Celery(
     "nexora",
     broker=settings.broker_url,
     backend=settings.result_backend,
-    include=["app.workers.tasks.system", "app.workers.tasks.imports"],
+    include=["app.workers.tasks.system", "app.workers.tasks.imports", "app.workers.tasks.crawl"],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -24,6 +24,8 @@ celery_app.conf.update(
     result_expires=60 * 60 * 24,
     broker_connection_retry_on_startup=True,
     task_track_started=True,
+    # Crawls need Chromium and run on their own queue/worker; everything else uses the default queue.
+    task_routes={"crawl.*": {"queue": "crawl"}},
 )
 
 

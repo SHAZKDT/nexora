@@ -72,6 +72,43 @@ class SourceType(enum.StrEnum):
     MANUAL_NOTE = "manual_note"
 
 
+class WebsiteDiscoveryStatus(enum.StrEnum):
+    NOT_REQUIRED = "not_required"  # the company has a primary website
+    REQUIRED = "required"  # no website: needs discovery (manual, or a search provider once configured)
+
+
+class CrawlJobStatus(enum.StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"  # every selected page was fetched (or was a duplicate)
+    PARTIAL = "partial"  # some pages were fetched, others failed or were blocked
+    FAILED = "failed"  # no page could be fetched
+    CANCELLED = "cancelled"
+
+
+class CrawlPageStatus(enum.StrEnum):
+    QUEUED = "queued"
+    FETCHED = "fetched"  # text stored as a SourceDocument
+    DUPLICATE = "duplicate"  # same content as a page already stored for this company
+    FAILED = "failed"  # network/HTTP error after retries
+    BLOCKED = "blocked"  # robots.txt, login, CAPTCHA/bot check, paywall, off-scope redirect or policy
+    SKIPPED = "skipped"  # not fetched: unsupported content, page budget or job ended
+
+
+class PageCategory(enum.StrEnum):
+    """Page kinds in crawl priority order."""
+
+    HOMEPAGE = "homepage"
+    ABOUT = "about"
+    PRODUCTS = "products"
+    SERVICES = "services"
+    SOLUTIONS = "solutions"
+    INDUSTRIES = "industries"
+    CAREERS = "careers"
+    NEWS = "news"
+    CONTACT = "contact"
+
+
 class CrawlStatus(enum.StrEnum):
     FETCHED = "fetched"
     FAILED = "failed"

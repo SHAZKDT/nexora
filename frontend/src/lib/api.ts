@@ -49,6 +49,7 @@ export interface Company {
   normalized_name: string;
   website: string | null;
   primary_domain: string | null;
+  website_discovery_status: "not_required" | "required";
   industry: string | null;
   country: string | null;
   city: string | null;
@@ -273,4 +274,87 @@ export const importsApi = {
   },
   reportUrl: (id: string, issueType?: ImportIssueType) =>
     `${API_BASE_PATH}/imports/${encodeURIComponent(id)}/errors?format=csv${issueType ? `&issue_type=${issueType}` : ""}`,
+};
+
+// ---- Crawling ------------------------------------------------------------------------------
+
+export type CrawlJobStatus = "pending" | "running" | "completed" | "partial" | "failed" | "cancelled";
+export type CrawlPageStatus = "queued" | "fetched" | "duplicate" | "failed" | "blocked" | "skipped";
+
+export interface CrawlPage {
+  id: string;
+  url: string;
+  final_url: string | null;
+  category: string;
+  depth: number;
+  status: CrawlPageStatus;
+  attempts: number;
+  http_status: number | null;
+  error: string | null;
+  duration_ms: number | null;
+  fetched_at: string | null;
+  source_document_id: string | null;
+}
+
+export interface CrawlJob {
+  id: string;
+  company: { id: string; company_name: string; website: string | null };
+  status: CrawlJobStatus;
+  start_url: string;
+  scope_domains: string[] | null;
+  robots_allowed: boolean | null;
+  pages_discovered: number;
+  pages_fetched: number;
+  pages_failed: number;
+  pages_blocked: number;
+  pages_processed: number;
+  progress_percent: number;
+  error_message: string | null;
+  cancel_requested_at: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface CrawlJobDetail extends CrawlJob {
+  pages: CrawlPage[];
+}
+
+export interface SourceSummary {
+  id: string;
+  company_id: string;
+  crawl_job_id: string | null;
+  source_url: string | null;
+  source_type: string;
+  page_title: string | null;
+  content_hash: string | null;
+  http_status: number | null;
+  fetched_at: string | null;
+  crawl_status: string;
+  evidence_metadata: Record<string, unknown> | null;
+  excerpt: string;
+}
+
+export interface SourceDocument extends SourceSummary {
+  extracted_text: string | null;
+}
+
+const qs = (query: object) =>
+  new URLSearchParams(
+    Object.entries(query)
+      .filter(([, v]) => v !== undefined && v !== "")
+      .map(([k, v]) => [k, String(v)]),
+  ).toString();
+
+export const crawlApi = {
+  start: (companyId: string) =>
+    request<CrawlJob>(`/companies/${encodeURIComponent(companyId)}/crawl`, { method: "POST" }),
+  list: (query: { status?: CrawlJobStatus; company_id?: string; limit?: number; offset?: number } = {}) =>
+    request<Page<CrawlJob>>(`/crawl-jobs?${qs(query)}`),
+  get: (id: string) => request<CrawlJobDetail>(`/crawl-jobs/${encodeURIComponent(id)}`),
+  cancel: (id: string) => request<CrawlJob>(`/crawl-jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  sources: (companyId: string, query: { limit?: number; offset?: number } = {}) =>
+    request<Page<SourceSummary>>(`/companies/${encodeURIComponent(companyId)}/sources?${qs(query)}`),
+  source: (companyId: string, sourceId: string) =>
+    request<SourceDocument>(`/companies/${encodeURIComponent(companyId)}/sources/${encodeURIComponent(sourceId)}`),
 };

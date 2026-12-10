@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.models.company import Company, CompanyWebsite
-from app.models.enums import DuplicateStatus, WebsiteSource, WebsiteType
+from app.models.enums import DuplicateStatus, WebsiteDiscoveryStatus, WebsiteSource, WebsiteType
 from app.models.research import CompanyResearch
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.company_repository import CompanyRepository
@@ -128,10 +128,12 @@ class CompanyService:
         if website is None:
             company.website = None
             company.primary_domain = None
+            company.website_discovery_status = WebsiteDiscoveryStatus.REQUIRED
         else:
             website.website_type = WebsiteType.PRIMARY
             company.website = website.website_url
             company.primary_domain = website.domain
+            company.website_discovery_status = WebsiteDiscoveryStatus.NOT_REQUIRED
 
     def _attach_website(
         self, company: Company, url: str, domain: str, *, primary: bool, source: WebsiteSource

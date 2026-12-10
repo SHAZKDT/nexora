@@ -7,7 +7,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.db.types import str_enum
-from app.models.enums import CompanyStatus, DuplicateStatus, VerificationStatus, WebsiteSource, WebsiteType
+from app.models.enums import (
+    CompanyStatus,
+    DuplicateStatus,
+    VerificationStatus,
+    WebsiteDiscoveryStatus,
+    WebsiteSource,
+    WebsiteType,
+)
 
 if TYPE_CHECKING:
     from app.models.contact import Contact
@@ -33,6 +40,12 @@ class Company(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     website: Mapped[str | None] = mapped_column(String(2048))
     # Host of the primary website without "www."; unique among companies that are not deleted.
     primary_domain: Mapped[str | None] = mapped_column(String(253))
+    # "required" while the company has no website. Websites are never guessed.
+    website_discovery_status: Mapped[WebsiteDiscoveryStatus] = mapped_column(
+        str_enum(WebsiteDiscoveryStatus, "website_discovery_status"),
+        default=WebsiteDiscoveryStatus.REQUIRED,
+        nullable=False,
+    )
     industry: Mapped[str | None] = mapped_column(String(255))
     country: Mapped[str | None] = mapped_column(String(100))
     city: Mapped[str | None] = mapped_column(String(100))
@@ -90,6 +103,7 @@ class Company(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_companies_created_at", "created_at"),
         Index("ix_companies_deleted_at", "deleted_at"),
         Index("ix_companies_possible_duplicate_of_id", "possible_duplicate_of_id"),
+        Index("ix_companies_website_discovery_status", "website_discovery_status"),
     )
 
 

@@ -38,6 +38,16 @@ x-backend-env: &backend-env
   STORAGE_ROOT: /app/storage
   IMPORT_MAX_FILE_MB: ${IMPORT_MAX_FILE_MB:-20}
   IMPORT_MAX_ROWS: ${IMPORT_MAX_ROWS:-50000}
+  CRAWL_MAX_PAGES: ${CRAWL_MAX_PAGES:-12}
+  CRAWL_MAX_DEPTH: ${CRAWL_MAX_DEPTH:-2}
+  CRAWL_PAGE_TIMEOUT_SECONDS: ${CRAWL_PAGE_TIMEOUT_SECONDS:-30}
+  CRAWL_JOB_TIMEOUT_SECONDS: ${CRAWL_JOB_TIMEOUT_SECONDS:-600}
+  CRAWL_PAGE_RETRIES: ${CRAWL_PAGE_RETRIES:-2}
+  CRAWL_DOMAIN_DELAY_SECONDS: ${CRAWL_DOMAIN_DELAY_SECONDS:-2}
+  CRAWL_DOMAIN_ALLOWLIST: ${CRAWL_DOMAIN_ALLOWLIST:-}
+  CRAWL_DOMAIN_DENYLIST_EXTRA: ${CRAWL_DOMAIN_DENYLIST_EXTRA:-}
+  CRAWL_USER_AGENT: ${CRAWL_USER_AGENT:-NexoraResearchBot/0.1 (company research; respects robots.txt)}
+  SEARCH_PROVIDER: ${SEARCH_PROVIDER:-none}
 
 # Uploaded spreadsheets and research artefacts (crawled pages, reports) persist in named volumes.
 x-storage-volumes: &storage-volumes
@@ -139,7 +149,7 @@ services:
   celery_worker:
     image: nexora-backend:latest
     restart: unless-stopped
-    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=${CELERY_CONCURRENCY:-2}"]
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "celery", "-n", "general@%h", "--loglevel=INFO", "--concurrency=${CELERY_CONCURRENCY:-2}"]
     environment:
       <<: *backend-env
     volumes: *storage-volumes
@@ -150,11 +160,37 @@ services:
       backend:  # backend applies migrations on start
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d general@$$HOSTNAME --timeout 5 | grep -q pong"]
       interval: 30s
       timeout: 15s
       retries: 3
       start_period: 30s
+
+  # Crawls (headless Chromium). CRAWL_CONCURRENCY = how many companies are crawled at once.
+  # The browser can only reach the internet through the in-process network guard (see
+  # backend/app/crawler/netguard.py), which blocks private, internal and cloud-metadata addresses.
+  crawl_worker:
+    build:
+      context: ./backend
+      target: crawler
+    image: nexora-crawler:latest
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "crawl", "-n", "crawl@%h", "--loglevel=INFO", "--concurrency=${CRAWL_CONCURRENCY:-2}"]
+    environment:
+      <<: *backend-env
+      HOME: /tmp/crawler-home  # Chromium profile and caches stay out of /app (the source tree in development)
+    volumes: *storage-volumes
+    shm_size: 1gb  # Chromium needs more shared memory than Docker's 64 MB default
+    networks: [app, data]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d crawl@$$HOSTNAME --timeout 5 | grep -q pong"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
 
   frontend:
     image: nexora-frontend:latest

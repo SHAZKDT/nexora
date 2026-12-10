@@ -20,7 +20,19 @@ services:
 
   celery_worker:
     image: nexora-backend:dev
-    command: ["watchfiles", "--filter", "python", "celery -A app.workers.celery_app worker --loglevel=INFO --concurrency=${CELERY_CONCURRENCY:-2}", "app"]
+    command: ["watchfiles", "--filter", "python", "celery -A app.workers.celery_app worker -Q celery -n general@%h --loglevel=INFO --concurrency=${CELERY_CONCURRENCY:-2}", "app"]
+    environment:
+      ENVIRONMENT: development
+      LOG_JSON: ${LOG_JSON:-false}
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./backend:/app
+
+  crawl_worker:
+    image: nexora-crawler:dev
+    build:
+      target: crawler-dev
+    command: ["watchfiles", "--filter", "python", "celery -A app.workers.celery_app worker -Q crawl -n crawl@%h --loglevel=INFO --concurrency=${CRAWL_CONCURRENCY:-2}", "app"]
     environment:
       ENVIRONMENT: development
       LOG_JSON: ${LOG_JSON:-false}

@@ -9,6 +9,7 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/companies", label: "Companies" },
   { href: "/imports", label: "Imports" },
+  { href: "/research", label: "Research" },
 ];
 
 export function Sidebar() {

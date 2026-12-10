@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { CrawlPanel, SourcesPanel } from "@/components/crawl";
 import { Alert, Badge, Button, Card, CardHeader, PageHeader } from "@/components/ui";
 import { api, type Company, type CompanyResearch, type CompanyUpdate, type Page } from "@/lib/api";
 
@@ -33,6 +34,8 @@ export default function CompanyDetailPage() {
   const [research, setResearch] = useState<Page<CompanyResearch> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sourcesVersion, setSourcesVersion] = useState(0);
+  const refreshSources = useCallback(() => setSourcesVersion((v) => v + 1), []);
 
   const load = useCallback(async () => {
     try {
@@ -156,7 +159,7 @@ export default function CompanyDetailPage() {
                 )}
               </dl>
               <p className="border-t border-slate-100 px-5 py-2 text-xs text-slate-400">
-                Values as supplied by your team. Researched findings appear below once research runs.
+                Values as supplied by your team. Website research below never changes them.
               </p>
             </Card>
 
@@ -187,8 +190,13 @@ export default function CompanyDetailPage() {
             </Card>
           </div>
 
+          <div className="mt-6 space-y-6">
+            <CrawlPanel company={company} onFinished={refreshSources} />
+            <SourcesPanel companyId={company.id} refreshKey={sourcesVersion} />
+          </div>
+
           <Card className="mt-6">
-            <CardHeader title="Research" />
+            <CardHeader title="Research findings" />
             {research && research.total > 0 ? (
               <ul className="divide-y divide-slate-100">
                 {research.items.map((r) => (
@@ -204,7 +212,7 @@ export default function CompanyDetailPage() {
               </ul>
             ) : (
               <p className="px-5 py-4 text-sm text-slate-500">
-                No research yet. Automated website research arrives in a later phase.
+                No findings yet. AI analysis of the stored pages arrives in a later phase.
               </p>
             )}
           </Card>

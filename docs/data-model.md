@@ -9,7 +9,8 @@ User ─┬─< UploadedFile ─< ImportJob ─< ImportRowIssue
       └─ (created_by / requested_by / reviewed_by / actor links, SET NULL on delete)
 
 Company ─┬─< CompanyWebsite
-         ├─< ResearchJob ─< CrawlJob ─< SourceDocument
+         ├─< ResearchJob ─< CrawlJob ─┬─< CrawlPage
+         │                             └─< SourceDocument
          ├─< SourceDocument  (evidence)
          ├─< CompanyResearch ─┬─< LeadQualification >── ICPConfiguration
          │                    └─< Opportunity >── ProductAndService
@@ -20,18 +21,20 @@ AuditLog (append-only)
 
 ## Entities
 
-The Phase 2 specification lists 15 entities; Phase 3 adds `ImportRowIssue` for per-row import results.
+The Phase 2 specification lists 15 entities; Phase 3 adds `ImportRowIssue` for per-row import results and
+Phase 4 adds `CrawlPage` for per-page crawl results.
 
 | Entity | Table | Purpose | Notable rules |
 |--------|-------|---------|---------------|
 | User | `users` | A person using the platform; role `admin` / `manager` / `sales` | Email unique. Credentials come with authentication |
-| Company | `companies` | The company being researched | Active `primary_domain` unique; soft delete via `deleted_at`; `duplicate_status` none / possible_duplicate / reviewed_distinct |
+| Company | `companies` | The company being researched | Active `primary_domain` unique; soft delete via `deleted_at`; `duplicate_status` none / possible_duplicate / reviewed_distinct; `website_discovery_status` required / not_required |
 | CompanyWebsite | `company_websites` | Several websites per company | `website_type` primary/secondary/regional/product/other; `verification_status` unverified/verified/rejected; one row per domain per company |
 | UploadedFile | `uploaded_files` | An uploaded spreadsheet | Stored under a generated path, never the user's file name; SHA-256 kept |
 | ImportJob | `import_jobs` | Processing one uploaded file | Status `awaiting_confirmation` → `queued` → `running` → `completed` / `failed`; detected columns, mapping, progress and counts |
 | ImportRowIssue | `import_row_issues` | A row skipped (invalid, duplicate) or flagged (possible duplicate) | Row number as in the spreadsheet; mapped values; links to the existing or created company |
 | ResearchJob | `research_jobs` | One research run for a company | Status `pending` → `running` → `completed` / `failed` / `cancelled` |
-| CrawlJob | `crawl_jobs` | Crawling one website | Records whether robots.txt allowed it; page counters can't go negative |
+| CrawlJob | `crawl_jobs` | Crawling one company's website | Status `pending` / `running` / `completed` / `partial` / `failed` / `cancelled`; scope domains, robots.txt result, counters (discovered, fetched, failed, blocked), cancellation request |
+| CrawlPage | `crawl_pages` | One page chosen during a crawl | Kind (homepage, about, …), depth, priority, outcome (`fetched`, `duplicate`, `failed`, `blocked`, `skipped`), attempts, HTTP status, reason, link to its source document |
 | SourceDocument | `source_documents` | Evidence: usually one fetched page | `content_hash` (SHA-256) to skip unchanged pages; `crawl_status`; text is untrusted |
 | CompanyResearch | `company_research` | One research result | New runs add rows (history kept); findings are typed (below); `research_confidence` high/medium/low/unknown |
 | LeadQualification | `lead_qualifications` | ICP scoring result | `icp_score` 0–100 enforced; records `icp_version` used; defaults to `needs_review` |
