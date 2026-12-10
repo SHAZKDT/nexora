@@ -17,6 +17,7 @@ celery_app = Celery(
         "app.workers.tasks.imports",
         "app.workers.tasks.crawl",
         "app.workers.tasks.research",
+        "app.workers.tasks.qualification",
     ],
 )
 celery_app.conf.update(

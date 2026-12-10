@@ -66,3 +66,16 @@ def client(db_session: Session) -> Iterator[TestClient]:
     application.dependency_overrides[get_db] = lambda: db_session
     with TestClient(application) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def queued_qualification(monkeypatch):
+    """Never send qualification tasks to a real broker from tests; record them instead."""
+    from app.api.routes import companies as company_routes
+    from app.workers.tasks import qualification as tasks
+
+    calls: list[str] = []
+    monkeypatch.setattr(tasks, "queue_company", lambda company_id: calls.append(f"company:{company_id}"))
+    monkeypatch.setattr(company_routes, "queue_company", lambda company_id: calls.append(f"company:{company_id}"))
+    monkeypatch.setattr(tasks, "queue_recalculation", lambda: calls.append("all"))
+    return calls

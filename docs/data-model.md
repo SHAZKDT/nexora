@@ -37,11 +37,11 @@ Phase 4 adds `CrawlPage` for per-page crawl results.
 | CrawlPage | `crawl_pages` | One page chosen during a crawl | Kind (homepage, about, …), depth, priority, outcome (`fetched`, `duplicate`, `failed`, `blocked`, `skipped`), attempts, HTTP status, reason, link to its source document |
 | SourceDocument | `source_documents` | Evidence: usually one fetched page | `content_hash` (SHA-256) to skip unchanged pages; `crawl_status`; text is untrusted |
 | CompanyResearch | `company_research` | One AI research result | Summary, business model, lists (products and services, industries, customer segments, locations, technologies, operational/growth/expansion/hiring/digital-transformation signals, potential challenges, unknown information), confidence (model score and level), evidence with verification, source documents used, input hash, model, prompt version, duration, tokens. New runs add rows |
-| LeadQualification | `lead_qualifications` | ICP scoring result | `icp_score` 0–100 enforced; records `icp_version` used; defaults to `needs_review` |
+| LeadQualification | `lead_qualifications` | Deterministic ICP scoring result | Status strong_fit / potential_fit / weak_fit / disqualified / needs_review; `icp_score` 0–100 and `coverage` 0–1 enforced; ICP version, research used, per-category `score_breakdown`, disqualification reasons, signal adjustments, missing information, explanation, `input_hash`, engine version; `is_current` marks each company's latest result |
 | Opportunity | `opportunities` | A sales opportunity hypothesis | `review_status` starts at `pending_review`; reviewer and time recorded |
 | Contact | `contacts` | A person at a company | Only from a real source; `source = website` requires a `source_document_id` |
 | AuditLog | `audit_logs` | Who changed what | Append-only; details include old and new values |
-| ICPConfiguration | `icp_configurations` | Versioned Ideal Customer Profile | `(name, version)` unique; at most one active |
+| ICPConfiguration | `icp_configurations` | Versioned Ideal Customer Profile | `(name, version)` unique; at most one active; `criteria` holds the full profile (validated by `ICPCriteria`); never edited after saving; change note and author kept |
 | ProductAndService | `products_and_services` | What we sell | Keywords for deterministic matching before any AI |
 
 Field names follow the Phase 2 specification, in Python's lowercase style (`ICP_score` → `icp_score`,

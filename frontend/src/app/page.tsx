@@ -43,7 +43,7 @@ export default function LandingPage() {
           <Card key={step.title} className="px-5 py-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-400">Step {i + 1}</span>
-              <Badge tone={i <= 2 ? "green" : "slate"}>{i <= 2 ? "Available" : "Planned"}</Badge>
+              <Badge tone={i <= 3 ? "green" : "slate"}>{i <= 3 ? "Available" : "Planned"}</Badge>
             </div>
             <h3 className="mt-2 font-medium text-slate-900">{step.title}</h3>
             <p className="mt-1 text-sm text-slate-600">{step.body}</p>

@@ -10,6 +10,8 @@ const NAV = [
   { href: "/companies", label: "Companies" },
   { href: "/imports", label: "Imports" },
   { href: "/research", label: "Research" },
+  { href: "/qualification", label: "Qualification" },
+  { href: "/icp", label: "ICP settings" },
 ];
 
 export function Sidebar() {

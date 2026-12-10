@@ -22,12 +22,13 @@ class ICPConfiguration(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # Weighted criteria for deterministic scoring, e.g.
-    # {"industries": {"weight": 30, "values": ["logistics"]}, "countries": {...}, "employee_ranges": {...}}
+    # The profile itself: app.qualification.criteria.ICPCriteria serialized as JSON.
     criteria: Mapped[dict] = mapped_column(JSONType, nullable=False)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
+    created_by: Mapped[str | None] = mapped_column(String(255))  # display identity until accounts exist
+    change_note: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         UniqueConstraint("name", "version", name="uq_icp_configurations_name_version"),

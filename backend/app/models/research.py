@@ -107,7 +107,12 @@ class CompanyResearch(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
 
 
 class LeadQualification(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
-    """Deterministic ICP scoring of a company against one ICP configuration version."""
+    """Deterministic ICP scoring of a company against one ICP configuration version.
+
+    Reproducible: input_hash covers the ICP version, the company's supplied facts, the research
+    used and our product catalogue; the same hash always means the same result. is_current marks
+    each company's latest qualification under the active ICP.
+    """
 
     __tablename__ = "lead_qualifications"
 
@@ -127,6 +132,14 @@ class LeadQualification(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     negative_signals: Mapped[list | None] = mapped_column(JSONType)
     missing_information: Mapped[list | None] = mapped_column(JSONType)
     explanation: Mapped[str | None] = mapped_column(Text)
+    # Per category: score, weight, status (scored/unknown/not_configured), explanation, evidence.
+    score_breakdown: Mapped[list | None] = mapped_column(JSONType)
+    disqualification_reasons: Mapped[list | None] = mapped_column(JSONType)
+    signal_adjustments: Mapped[list | None] = mapped_column(JSONType)
+    coverage: Mapped[float | None] = mapped_column(Float)
+    input_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    engine_version: Mapped[str | None] = mapped_column(String(50))
+    is_current: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     company: Mapped["Company"] = relationship(back_populates="qualifications")
 
@@ -135,6 +148,8 @@ class LeadQualification(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         Index("ix_lead_qualifications_company_id_created_at", "company_id", "created_at"),
         Index("ix_lead_qualifications_qualification_status", "qualification_status"),
         Index("ix_lead_qualifications_icp_score", "icp_score"),
+        Index("ix_lead_qualifications_current", "is_current", "icp_configuration_id"),
+        CheckConstraint("coverage IS NULL OR (coverage >= 0 AND coverage <= 1)", name="coverage_range"),
     )
 
 

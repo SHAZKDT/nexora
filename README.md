@@ -14,7 +14,8 @@ The platform is built **phase by phase**; each phase is completed and tested bef
 | 3 | **Excel and CSV import** — upload, preview, column mapping, background import, duplicate warnings, error report | ✅ Done ([verification](docs/phase-3-verification.md)) |
 | 4 | **Website discovery and crawling** — search connector interface, guarded headless-browser crawler, crawl jobs, source documents | ✅ Done ([verification](docs/phase-4-verification.md)) |
 | 5 | **Local AI company research** — Ollama via a provider abstraction, structured and validated research, verified evidence, research jobs | ✅ Done ([verification](docs/phase-5-verification.md)) |
-| Next | ICP scoring, opportunities, dashboard, authentication | Planned |
+| 6 | **ICP configuration and lead qualification** — versioned ICP, product catalogue, deterministic 8-category scoring, explanations, recalculation | ✅ Done ([verification](docs/phase-6-verification.md)) |
+| Next | Opportunities, dashboard, authentication | Planned |
 
 ## Repository layout
 
@@ -168,6 +169,14 @@ Interactive docs: http://localhost:8000/docs (development).
 | GET | `/api/companies/{id}/research` | AI research results, newest first, with evidence and verification |
 | GET | `/api/research-jobs` | AI research runs (`company_id`, `status`), with model, duration, tokens, warnings |
 | GET | `/api/research-jobs/{id}` | One research run |
+| GET / POST | `/api/icp` | ICP versions / save the ICP as a new version (`activate` re-scores every company) |
+| GET | `/api/icp/active`, `/api/icp/{id}` | The active version / one version |
+| POST | `/api/icp/{id}/activate` | Activate a version (e.g. roll back) and re-score every company |
+| GET / POST / PATCH / DELETE | `/api/products`, `/api/products/{id}` | Our products and services (used for product relevance) |
+| GET | `/api/qualifications` | Current qualification per company under the active ICP: `status`, `min_score`, `max_score`, `search`, `sort`, paging, status counts |
+| POST | `/api/qualifications/recalculate` | Re-score every company in the background |
+| GET | `/api/companies/{id}/qualification` | Current qualification with breakdown and explanation, and history |
+| POST | `/api/companies/{id}/qualify` | Score the company now |
 | POST | `/api/imports` | Upload a `.csv`, `.xlsx` or `.xls` (multipart field `file`); returns columns, suggested mapping and preview rows |
 | POST | `/api/imports/{id}/confirm` | Confirm `{"column_mapping": {"company_name": "<column>", ...}}` and start the background import (202) |
 | GET | `/api/imports` | Import history, newest first (`status`, `limit`, `offset`) |
@@ -289,6 +298,49 @@ Prompts are versioned in `backend/app/ai/prompts/` (`company_research`, plus `qu
 
 A job interrupted by a worker restart is marked failed once its time limit has passed, so it can be started
 again. In development the workers restart when Python files change, which interrupts a running research job.
+
+### ICP and lead qualification
+
+Administrators define the **Ideal Customer Profile** on the *ICP settings* page: target and excluded
+industries, target countries and regions (e.g. DACH, Nordics, EMEA), preferred company sizes, revenue ranges,
+business models, technologies, operational characteristics, challenges we solve, positive and negative signals,
+disqualification rules, weights and thresholds — plus our own **products and services**. Nothing about the
+target customer is built in. Saving creates a new, immutable **version**; activating a version (or rolling
+back to an old one) re-scores every company in the background.
+
+Scoring is **deterministic Python** (`backend/app/qualification/`), no AI and no randomness. AI's part was
+earlier: turning each website into research findings with verified evidence. Eight categories each score 0–1:
+
+| Category | Based on |
+|----------|----------|
+| Industry fit | Supplied industry (1.0); else website research (0.8; 0.5 when it conflicts with the supplied industry); known but not targeted = 0 |
+| Company size fit | Supplied employee range and revenue only — never estimated |
+| Geographic fit | Supplied country (1.0 / 0); else locations found on the website (0.7 / 0.2) |
+| Product relevance | Our products' keywords, problems and industries, and preferred business models, found in the research |
+| Operational need | Operational characteristics and challenges found in the research |
+| Growth signals | Growth, expansion and hiring signals in the research |
+| Technology fit | Target technologies named on the website |
+| Evidence quality | Share of verified research evidence, and how much there is |
+
+- **Missing information is never negative.** A category without data is *unknown*: left out of the weighted
+  average and listed. Website signals that are not found are unknown, not zero. Only known facts that do not
+  match (e.g. a non-target country) score 0.
+- **Hard disqualification is separate from the score.** Excluded industries and disqualification rules give
+  status *Disqualified* with the reason, whatever the score; rules never fire on missing data.
+- **Statuses**: *Disqualified* (a hard rule matched) → *Needs review* (less than the minimum share of the
+  weight is known, default 50%) → *Strong fit* (≥ 75) → *Potential fit* (≥ 50) → *Weak fit*. Positive and negative
+  signals adjust the score by +3 / −5 points (capped at +9 / −15).
+- **Explained and reproducible**: every result stores its per-category breakdown, matched evidence, missing
+  information, adjustments and a plain-language explanation, plus an input hash over the ICP version, the
+  supplied facts, the research and the product catalogue. The same hash always gives the same result;
+  unchanged companies keep their existing result when scores are recalculated.
+- **Lead qualification table** (*Qualification* page): filter by status, minimum score and name; the default
+  sort is *Best fit first* (status, then score) so a high score built on little known data does not outrank a
+  real fit.
+- **Recalculation** happens when an ICP version or the product catalogue changes, after AI research completes,
+  after imports, and when a company's details change.
+
+Until sign-in exists (a later phase) anyone using the app can change the ICP; changes are audited.
 
 **Website discovery.** Companies without a website are marked `website_discovery_required` and cannot be
 crawled. There is a search connector interface (`backend/app/connectors/search`) but **no search provider is

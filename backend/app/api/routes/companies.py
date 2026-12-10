@@ -20,6 +20,7 @@ from app.schemas.company import (
 )
 from app.schemas.research import CompanyResearchPage, CompanyResearchRead
 from app.services.company_service import CompanyService
+from app.workers.tasks.qualification import queue_company
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 
@@ -42,7 +43,9 @@ def create_company(payload: CompanyCreate, db: DbSession, actor: Actor) -> Compa
     Same website domain as an existing company: refused with 409 and the existing company's id.
     Same normalized name (same or unknown country): created, flagged `possible_duplicate` for review.
     """
-    return CompanyRead.model_validate(CompanyService(db).create(payload, actor=actor))
+    company = CompanyService(db).create(payload, actor=actor)
+    queue_company(company.id)
+    return CompanyRead.model_validate(company)
 
 
 @router.get("", response_model=CompanyPage)
@@ -82,7 +85,9 @@ def update_company(company_id: uuid.UUID, payload: CompanyUpdate, db: DbSession,
     """Change only the fields sent. `website` replaces the primary website (the old one is kept
     as secondary). `duplicate_status: "reviewed_distinct"` records that a person checked a
     possible duplicate and found a different company."""
-    return CompanyRead.model_validate(CompanyService(db).update(company_id, payload, actor=actor))
+    company = CompanyService(db).update(company_id, payload, actor=actor)
+    queue_company(company.id)  # supplied facts may change its qualification
+    return CompanyRead.model_validate(company)
 
 
 @router.delete("/{company_id}", status_code=status.HTTP_204_NO_CONTENT, responses=_ERRORS)

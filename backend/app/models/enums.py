@@ -124,10 +124,11 @@ class ConfidenceLevel(enum.StrEnum):
 
 
 class QualificationStatus(enum.StrEnum):
-    QUALIFIED = "qualified"
-    PARTIALLY_QUALIFIED = "partially_qualified"
-    NOT_QUALIFIED = "not_qualified"
-    NEEDS_REVIEW = "needs_review"
+    STRONG_FIT = "strong_fit"
+    POTENTIAL_FIT = "potential_fit"
+    WEAK_FIT = "weak_fit"
+    DISQUALIFIED = "disqualified"  # a hard rule matched; separate from a low score
+    NEEDS_REVIEW = "needs_review"  # too little known to score reliably
 
 
 class Priority(enum.StrEnum):

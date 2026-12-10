@@ -17,7 +17,7 @@ const COMPONENT_LABELS: Record<string, string> = {
 };
 
 // Shown as "Planned" until those features exist; no numbers are invented.
-const UPCOMING = ["ICP matches", "Open opportunities"];
+const UPCOMING = ["Open opportunities"];
 
 export default function DashboardPage() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -25,24 +25,27 @@ export default function DashboardPage() {
   const [importCount, setImportCount] = useState<number | null>(null);
   const [crawlCount, setCrawlCount] = useState<number | null>(null);
   const [researchCount, setResearchCount] = useState<number | null>(null);
+  const [strongFits, setStrongFits] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ping, setPing] = useState<TaskState | null>(null);
   const [pinging, setPinging] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [system, companies, imports, crawls, research] = await Promise.all([
+      const [system, companies, imports, crawls, research, qualifications] = await Promise.all([
         api.systemStatus(),
         api.listCompanies({ limit: 1 }),
         importsApi.list({ limit: 1 }),
         crawlApi.list({ limit: 1 }),
         request<{ total: number }>("/research-jobs?status=completed&limit=1"),
+        request<{ status_counts: Record<string, number> }>("/qualifications?limit=1"),
       ]);
       setStatus(system);
       setCompanyCount(companies.total);
       setImportCount(imports.total);
       setCrawlCount(crawls.total);
       setResearchCount(research.total);
+      setStrongFits(qualifications.status_counts.strong_fit ?? 0);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach the backend");
@@ -111,6 +114,13 @@ export default function DashboardPage() {
         <Card className="px-5 py-4">
           <p className="text-xs font-medium text-slate-500">AI research completed</p>
           <p className="mt-1 text-2xl font-semibold text-slate-900">{researchCount ?? "–"}</p>
+        </Card>
+        <Card className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Strong ICP fits</p>
+          <p className="mt-1 text-2xl font-semibold text-slate-900">{strongFits ?? "–"}</p>
+          <Link href="/qualification" className="mt-1 inline-block text-xs text-brand-700 hover:underline">
+            View qualification
+          </Link>
         </Card>
         {UPCOMING.map((label) => (
           <Card key={label} className="px-5 py-4">

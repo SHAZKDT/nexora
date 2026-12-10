@@ -24,12 +24,27 @@ def run_research(job_id: str) -> None:
         fail_stale_jobs(session, get_settings())
         service = ResearchJobService(session)
         try:
-            service.run(uuid.UUID(job_id), get_ai_provider())
+            job = service.run(uuid.UUID(job_id), get_ai_provider())
+            if job.status == "completed":
+                _requalify(session, job.company_id)
         except SoftTimeLimitExceeded:
             service.fail(uuid.UUID(job_id), "The AI research took too long and was stopped")
         except Exception:  # noqa: BLE001 - must end in a final state; crawled data is untouched
             logger.exception("research job failed", extra={"research_job_id": job_id})
             service.fail(uuid.UUID(job_id), "The AI research stopped unexpectedly")
+
+
+def _requalify(session, company_id: uuid.UUID) -> None:  # noqa: ANN001
+    """New research changes the evidence: re-score the company against the active ICP (if any)."""
+    from app.services.qualification_service import QualificationService
+
+    try:
+        service = QualificationService(session)
+        if service.active_icp() is not None:
+            service.qualify_one(company_id)
+    except Exception:  # noqa: BLE001 - research stays completed even if scoring fails
+        session.rollback()
+        logger.exception("qualification after research failed", extra={"company_id": str(company_id)})
 
 
 def queue_research(job_id: uuid.UUID) -> str:

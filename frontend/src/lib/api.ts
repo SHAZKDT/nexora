@@ -401,3 +401,132 @@ export const researchApi = {
   results: (companyId: string) =>
     request<Page<CompanyResearch> & { company_id: string }>(`/companies/${encodeURIComponent(companyId)}/research?limit=1`),
 };
+
+// ---- ICP and qualification ---------------------------------------------------------------------
+
+export type QualificationStatus = "strong_fit" | "potential_fit" | "weak_fit" | "disqualified" | "needs_review";
+
+export const SCORE_CATEGORIES = [
+  "industry_fit",
+  "company_size_fit",
+  "geographic_fit",
+  "product_relevance",
+  "operational_need",
+  "growth_signals",
+  "technology_fit",
+  "evidence_quality",
+] as const;
+export type ScoreCategory = (typeof SCORE_CATEGORIES)[number];
+
+export interface DisqualificationRule {
+  field: "industry" | "country" | "region" | "employee_range" | "revenue_range" | "any_text";
+  values: string[];
+  reason: string;
+}
+
+export interface ICPCriteria {
+  target_industries: string[];
+  excluded_industries: string[];
+  target_countries: string[];
+  target_regions: string[];
+  preferred_company_sizes: string[];
+  revenue_ranges: string[];
+  preferred_business_models: string[];
+  target_technologies: string[];
+  operational_characteristics: string[];
+  business_challenges: string[];
+  positive_signals: string[];
+  negative_signals: string[];
+  disqualification_rules: DisqualificationRule[];
+  weights: Record<ScoreCategory, number>;
+  thresholds: { strong_fit: number; potential_fit: number; min_coverage: number };
+}
+
+export interface ICPVersion {
+  id: string;
+  name: string;
+  version: number;
+  description: string | null;
+  change_note: string | null;
+  is_active: boolean;
+  criteria: ICPCriteria;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  category: string | null;
+  description: string | null;
+  keywords: string[];
+  problems_solved: string[];
+  target_industries: string[];
+  is_active: boolean;
+}
+
+export type ProductInput = Omit<Product, "id">;
+
+export interface CategoryScore {
+  category: ScoreCategory;
+  label: string;
+  weight: number;
+  status: "scored" | "unknown" | "not_configured";
+  score: number | null;
+  explanation: string;
+  evidence: { term: string; source: string; text: string }[];
+}
+
+export interface Qualification {
+  id: string;
+  company_id: string;
+  icp_version: number | null;
+  qualification_status: QualificationStatus;
+  icp_score: number | null;
+  coverage: number | null;
+  score_breakdown: CategoryScore[] | null;
+  disqualification_reasons: { rule: string; reason: string; matched: string; source: string }[] | null;
+  signal_adjustments: { type: "positive" | "negative"; term: string; source: string; points: number }[] | null;
+  positive_signals: string[] | null;
+  negative_signals: string[] | null;
+  missing_information: string[] | null;
+  explanation: string | null;
+  input_hash: string | null;
+  engine_version: string | null;
+  is_current: boolean;
+  created_at: string;
+}
+
+export interface QualificationRow extends Qualification {
+  company: { id: string; company_name: string; primary_domain: string | null; country: string | null; industry: string | null };
+}
+
+export interface QualificationTable {
+  icp: ICPVersion | null;
+  items: QualificationRow[];
+  total: number;
+  limit: number;
+  offset: number;
+  status_counts: Partial<Record<QualificationStatus, number>>;
+}
+
+export type QualificationSort = "best_fit" | "-icp_score" | "icp_score" | "company_name" | "-created_at" | "-coverage";
+
+export const qualificationApi = {
+  icps: () => request<ICPVersion[]>("/icp"),
+  activeIcp: () => request<ICPVersion>("/icp/active"),
+  createIcp: (body: { name: string; change_note?: string; criteria: ICPCriteria; activate: boolean }) =>
+    request<ICPVersion>("/icp", { method: "POST", body: JSON.stringify(body) }),
+  activateIcp: (id: string) => request<ICPVersion>(`/icp/${encodeURIComponent(id)}/activate`, { method: "POST" }),
+  products: () => request<Product[]>("/products"),
+  createProduct: (body: ProductInput) => request<Product>("/products", { method: "POST", body: JSON.stringify(body) }),
+  updateProduct: (id: string, body: Partial<ProductInput>) =>
+    request<Product>(`/products/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteProduct: (id: string) => request<null>(`/products/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  table: (query: { status?: QualificationStatus; min_score?: number; search?: string; sort?: QualificationSort; limit?: number; offset?: number }) =>
+    request<QualificationTable>(`/qualifications?${qs(query)}`),
+  recalculate: () => request<{ queued: boolean }>("/qualifications/recalculate", { method: "POST" }),
+  company: (companyId: string) =>
+    request<{ current: Qualification | null; history: Qualification[] }>(`/companies/${encodeURIComponent(companyId)}/qualification`),
+  qualify: (companyId: string) => request<Qualification>(`/companies/${encodeURIComponent(companyId)}/qualify`, { method: "POST" }),
+};

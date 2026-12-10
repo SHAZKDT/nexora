@@ -15,3 +15,4 @@ openpyxl>=3.1,<4.0
 defusedxml>=0.7,<1.0
 # Legacy .xls (BIFF) reading via pandas; pure Python, never runs macros.
 xlrd>=2.0,<3.0
+pycountry>=24.6,<27
